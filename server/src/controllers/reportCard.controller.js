@@ -7,6 +7,10 @@ export const generateReportCard = async (req, res) => {
     if (!studentId || !term || !year) {
       return errorResponse(res, "studentId, term, and year are required", 400);
     }
+    const student = await prisma.student.findUnique({ where: { id: Number(studentId) } });
+    if (!student || student.schoolId !== req.user.schoolId) {
+      return errorResponse(res, "Student not found", 404);
+    }
 
     // Prevent duplicate report cards for the same student/term/year
     const existing = await prisma.reportCard.findFirst({

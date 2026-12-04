@@ -60,6 +60,13 @@ export const getStudentAttendance = async (req, res) => {
     if (!student || student.schoolId !== req.user.schoolId) {
       return error(res, "Student not found", 404);
     }
+    if (req.user.role === "STUDENT") {
+      if (student.userId !== Number(req.user.id)) return error(res, "Student not found", 404);
+    }
+    if (req.user.role === "PARENT") {
+      const parent = await prisma.parent.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!parent || student.parentId !== parent.id) return error(res, "Student not found", 404);
+    }
 
     let whereClause = { studentId: Number(studentId) };
 
@@ -131,6 +138,13 @@ export const updateAttendance = async (req, res) => {
   try {
     const { id } = req.params;
     const { status, remarks } = req.body;
+    const existing = await prisma.attendance.findUnique({
+      where: { id: Number(id) },
+      include: { student: true },
+    });
+    if (!existing || existing.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Attendance record not found", 404);
+    }
 
     const updated = await prisma.attendance.update({
       where: { id: Number(id) },
@@ -153,6 +167,13 @@ export const updateAttendance = async (req, res) => {
 export const deleteAttendance = async (req, res) => {
   try {
     const { id } = req.params;
+    const existing = await prisma.attendance.findUnique({
+      where: { id: Number(id) },
+      include: { student: true },
+    });
+    if (!existing || existing.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Attendance record not found", 404);
+    }
 
     await prisma.attendance.delete({
       where: { id: Number(id) },

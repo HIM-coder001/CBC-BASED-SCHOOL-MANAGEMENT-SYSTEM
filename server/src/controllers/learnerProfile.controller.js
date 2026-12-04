@@ -24,6 +24,10 @@ export const createLearnerProfile = async (req, res) => {
     if (!VALID_LEVELS.includes(level)) {
       return error(res, `Invalid level. Valid values are: ${VALID_LEVELS.join(", ")}` , 400);
     }
+    const student = await prisma.student.findUnique({ where: { id: Number(studentId) } });
+    if (!student || student.schoolId !== req.user.schoolId) {
+      return error(res, "Student not found", 404);
+    }
 
     const profile = await prisma.learnerProfile.create({
       data: {
@@ -78,6 +82,13 @@ export const updateLearnerProfile = async (req, res) => {
   try {
     const { id } = req.params;
     const { term, year, category, level, comments } = req.body;
+    const existing = await prisma.learnerProfile.findUnique({
+      where: { id: Number(id) },
+      include: { student: true },
+    });
+    if (!existing || existing.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Learner profile not found", 404);
+    }
 
     if (category && !VALID_CATEGORIES.includes(category)) {
       return error(res, `Invalid category. Valid values are: ${VALID_CATEGORIES.join(", ")}` , 400);
@@ -108,6 +119,13 @@ export const updateLearnerProfile = async (req, res) => {
 export const deleteLearnerProfile = async (req, res) => {
   try {
     const { id } = req.params;
+    const existing = await prisma.learnerProfile.findUnique({
+      where: { id: Number(id) },
+      include: { student: true },
+    });
+    if (!existing || existing.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Learner profile not found", 404);
+    }
     await prisma.learnerProfile.delete({ where: { id: Number(id) } });
     return success(res, null, "Learner profile deleted successfully");
   } catch (err) {

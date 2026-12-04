@@ -8,6 +8,17 @@ export const createSkillAssessment = async (req, res) => {
     if (!skillName || !term || !year || !studentId || !competencyId) {
       return error(res, "skillName, term, year, studentId, competencyId required", 400);
     }
+    const student = await prisma.student.findUnique({
+      where: { id: Number(studentId) },
+      include: { competencies: { where: { id: Number(competencyId) } } },
+    });
+    if (
+      !student ||
+      student.schoolId !== req.user.schoolId ||
+      student.competencies.length === 0
+    ) {
+      return error(res, "Student or competency not found", 404);
+    }
     const record = await prisma.skillAssessment.create({
       data: {
         skillName,
@@ -30,6 +41,13 @@ export const createSkillAssessment = async (req, res) => {
 
 export const getByCompetency = async (req, res) => {
   try {
+    const competency = await prisma.competency.findUnique({
+      where: { id: Number(req.params.competencyId) },
+      include: { student: true },
+    });
+    if (!competency || competency.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Competency not found", 404);
+    }
     const list = await prisma.skillAssessment.findMany({
       where: { competencyId: Number(req.params.competencyId) },
       orderBy: { createdAt: "desc" },
@@ -43,6 +61,13 @@ export const getByCompetency = async (req, res) => {
 export const updateSkillAssessment = async (req, res) => {
   try {
     const { skillName, level, evidence, term, year } = req.body;
+    const existing = await prisma.skillAssessment.findUnique({
+      where: { id: Number(req.params.id) },
+      include: { student: true },
+    });
+    if (!existing || existing.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Not found", 404);
+    }
     const updated = await prisma.skillAssessment.update({
       where: { id: Number(req.params.id) },
       data: {
@@ -62,7 +87,14 @@ export const updateSkillAssessment = async (req, res) => {
 
 export const deleteSkillAssessment = async (req, res) => {
   try {
-    await prisma.skillAssessment.delete({ where: { id: Number(req.params.id) } });
+    const existing = await prisma.skillAssessment.findUnique({
+      where: { id: Number(req.params.id) },
+      include: { student: true },
+    });
+    if (!existing || existing.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Not found", 404);
+    }
+    await prisma.skillAssessment.delete({ where: { id: existing.id } });
     return success(res, null, "Deleted");
   } catch (err) {
     if (err.code === "P2025") return error(res, "Not found", 404);

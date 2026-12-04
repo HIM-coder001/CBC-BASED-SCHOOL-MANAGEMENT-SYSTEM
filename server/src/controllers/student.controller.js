@@ -18,6 +18,20 @@ export const createStudent = async (req, res) => {
   try {
     const schoolId = req.user.schoolId;
     const { admissionNo, fullName, gender, dob, classId, parentId, userId, nemisUpi } = req.body;
+    if (classId) {
+      const cls = await prisma.class.findUnique({ where: { id: Number(classId) } });
+      if (!cls || cls.schoolId !== schoolId) return error(res, "Class not found", 404);
+    }
+    if (parentId) {
+      const parent = await prisma.parent.findUnique({ where: { id: Number(parentId) }, include: { user: true } });
+      if (!parent || parent.user?.schoolId !== schoolId) return error(res, "Parent not found", 404);
+    }
+    if (userId) {
+      const user = await prisma.user.findUnique({ where: { id: Number(userId) } });
+      if (!user || user.schoolId !== schoolId || user.role !== "STUDENT") {
+        return error(res, "Student user not found", 404);
+      }
+    }
 
     const student = await prisma.student.create({
       data: {
@@ -49,6 +63,13 @@ export const getStudentById = async (req, res) => {
     if (!student) return error(res, "Student not found", 404);
     // Enforce tenant isolation
     if (student.schoolId !== req.user.schoolId) return error(res, "Student not found", 404);
+    if (req.user.role === "STUDENT") {
+      if (student.userId !== Number(req.user.id)) return error(res, "Student not found", 404);
+    }
+    if (req.user.role === "PARENT") {
+      const parent = await prisma.parent.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!parent || student.parentId !== parent.id) return error(res, "Student not found", 404);
+    }
     return success(res, student, "Student fetched successfully");
   } catch (err) {
     return error(res, err.message);
@@ -93,6 +114,14 @@ export const updateStudent = async (req, res) => {
     if (!existing || existing.schoolId !== req.user.schoolId) return error(res, "Student not found", 404);
 
     const { admissionNo, fullName, gender, dob, classId, parentId, nemisUpi } = req.body;
+    if (classId) {
+      const cls = await prisma.class.findUnique({ where: { id: Number(classId) } });
+      if (!cls || cls.schoolId !== req.user.schoolId) return error(res, "Class not found", 404);
+    }
+    if (parentId) {
+      const parent = await prisma.parent.findUnique({ where: { id: Number(parentId) }, include: { user: true } });
+      if (!parent || parent.user?.schoolId !== req.user.schoolId) return error(res, "Parent not found", 404);
+    }
     const updated = await prisma.student.update({
       where: { id: Number(id) },
       data: {

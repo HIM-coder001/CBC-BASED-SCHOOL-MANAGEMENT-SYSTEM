@@ -1,5 +1,10 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
+import path from "path";
+import { fileURLToPath } from "url";
+import fs from "fs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // CREATE ASSIGNMENT
 export const createAssignment = async (req, res) => {
@@ -10,6 +15,10 @@ export const createAssignment = async (req, res) => {
     const cls = await prisma.class.findUnique({ where: { id: Number(classId) } });
     if (!cls || cls.schoolId !== req.user.schoolId) {
       return error(res, "Class not found", 404);
+    }
+    const teacher = await prisma.teacher.findUnique({ where: { id: Number(teacherId) } });
+    if (!teacher || teacher.schoolId !== req.user.schoolId) {
+      return error(res, "Teacher not found", 404);
     }
 
     const assignment = await prisma.assignment.create({
@@ -75,6 +84,21 @@ export const getAssignments = async (req, res) => {
 export const getStudentAssignments = async (req, res) => {
   try {
     const { studentId } = req.params;
+    const student = await prisma.student.findUnique({
+      where: { id: Number(studentId) },
+      include: { parent: true },
+    });
+    if (!student || student.schoolId !== req.user.schoolId) {
+      return error(res, "Student not found", 404);
+    }
+    if (req.user.role === "STUDENT") {
+      const ownStudent = await prisma.student.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!ownStudent || ownStudent.id !== student.id) return error(res, "Student not found", 404);
+    }
+    if (req.user.role === "PARENT") {
+      const parent = await prisma.parent.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!parent || student.parentId !== parent.id) return error(res, "Student not found", 404);
+    }
 
     const assignments = await prisma.studentAssignment.findMany({
       where: { studentId: Number(studentId) },
@@ -99,6 +123,28 @@ export const getStudentAssignments = async (req, res) => {
 export const submitAssignment = async (req, res) => {
   try {
     const { studentId, assignmentId } = req.params;
+    const student = await prisma.student.findUnique({
+      where: { id: Number(studentId) },
+      include: { parent: true },
+    });
+    if (!student || student.schoolId !== req.user.schoolId) {
+      return error(res, "Student not found", 404);
+    }
+    if (req.user.role === "STUDENT") {
+      const ownStudent = await prisma.student.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!ownStudent || ownStudent.id !== student.id) return error(res, "Student not found", 404);
+    }
+    if (req.user.role === "PARENT") {
+      const parent = await prisma.parent.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!parent || student.parentId !== parent.id) return error(res, "Student not found", 404);
+    }
+    const assignment = await prisma.assignment.findUnique({
+      where: { id: Number(assignmentId) },
+      include: { class: true },
+    });
+    if (!assignment || assignment.class?.schoolId !== req.user.schoolId) {
+      return error(res, "Assignment not found", 404);
+    }
 
     const { submission: submissionText } = req.body;
     const submissionUrl = req.file ? `/uploads/${req.file.filename}` : req.body.submissionUrl;
@@ -137,6 +183,17 @@ export const gradeAssignment = async (req, res) => {
   try {
     const { studentId, assignmentId } = req.params;
     const { grade, feedback } = req.body;
+    const existing = await prisma.studentAssignment.findUnique({
+      where: { studentId_assignmentId: { studentId: Number(studentId), assignmentId: Number(assignmentId) } },
+      include: { student: true, assignment: { include: { class: true } } },
+    });
+    if (
+      !existing ||
+      existing.student?.schoolId !== req.user.schoolId ||
+      existing.assignment?.class?.schoolId !== req.user.schoolId
+    ) {
+      return error(res, "Submission not found", 404);
+    }
 
     const graded = await prisma.studentAssignment.update({
       where: {
@@ -166,6 +223,13 @@ export const updateAssignment = async (req, res) => {
   try {
     const { id } = req.params;
     const { title, description, dueDate, term } = req.body;
+    const existing = await prisma.assignment.findUnique({
+      where: { id: Number(id) },
+      include: { class: true },
+    });
+    if (!existing || existing.class?.schoolId !== req.user.schoolId) {
+      return error(res, "Assignment not found", 404);
+    }
 
     const updated = await prisma.assignment.update({
       where: { id: Number(id) },
@@ -191,6 +255,13 @@ export const updateAssignment = async (req, res) => {
 export const deleteAssignment = async (req, res) => {
   try {
     const { id } = req.params;
+    const existing = await prisma.assignment.findUnique({
+      where: { id: Number(id) },
+      include: { class: true },
+    });
+    if (!existing || existing.class?.schoolId !== req.user.schoolId) {
+      return error(res, "Assignment not found", 404);
+    }
 
     // Delete all submissions first
     await prisma.studentAssignment.deleteMany({
@@ -207,10 +278,61 @@ export const deleteAssignment = async (req, res) => {
   }
 };
 
+export const downloadAssignmentSubmission = async (req, res) => {
+  try {
+    const { assignmentId, studentId } = req.params;
+    const submission = await prisma.studentAssignment.findUnique({
+      where: {
+        studentId_assignmentId: {
+          studentId: Number(studentId),
+          assignmentId: Number(assignmentId),
+        },
+      },
+      include: {
+        student: true,
+        assignment: { include: { class: true } },
+      },
+    });
+    if (
+      !submission ||
+      !submission.submissionUrl ||
+      submission.student?.schoolId !== req.user.schoolId ||
+      submission.assignment?.class?.schoolId !== req.user.schoolId
+    ) {
+      return error(res, "Submission file not found", 404);
+    }
+    if (req.user.role === "STUDENT") {
+      const ownStudent = await prisma.student.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!ownStudent || ownStudent.id !== submission.studentId) {
+        return error(res, "Submission file not found", 404);
+      }
+    }
+    if (req.user.role === "PARENT") {
+      const parent = await prisma.parent.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!parent || submission.student.parentId !== parent.id) {
+        return error(res, "Submission file not found", 404);
+    }
+    }
+    const filename = path.basename(submission.submissionUrl);
+    const filePath = path.resolve(__dirname, "../../uploads", filename);
+    if (!fs.existsSync(filePath)) return error(res, "Submission file not found", 404);
+    return res.download(filePath);
+  } catch (err) {
+    return error(res, err.message);
+  }
+};
+
 // GET ASSIGNMENT STATISTICS
 export const getAssignmentStats = async (req, res) => {
   try {
     const { assignmentId } = req.params;
+    const assignment = await prisma.assignment.findUnique({
+      where: { id: Number(assignmentId) },
+      include: { class: true },
+    });
+    if (!assignment || assignment.class?.schoolId !== req.user.schoolId) {
+      return error(res, "Assignment not found", 404);
+    }
 
     const submissions = await prisma.studentAssignment.findMany({
       where: { assignmentId: Number(assignmentId) },

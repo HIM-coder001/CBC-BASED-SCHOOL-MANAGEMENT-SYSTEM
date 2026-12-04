@@ -9,13 +9,39 @@ import {
   exportCompetencyReportToExcel,
 } from "../utils/export.utils.js";
 
+const getAllowedStudentFilter = async (req) => {
+  if (req.user.role === "PARENT") {
+    const parent = await prisma.parent.findUnique({
+      where: { userId: Number(req.user.id) },
+      include: { students: true },
+    });
+    if (!parent) return null;
+    return {
+      studentIds: parent.students.map((student) => student.id),
+      where: { student: { schoolId: req.user.schoolId } },
+    };
+  }
+  return {
+    studentIds: null,
+    where: { student: { schoolId: req.user.schoolId } },
+  };
+};
+
 // EXPORT GRADES TO JSON
 export const exportGradesToJSONController = async (req, res) => {
   try {
     const { studentId, term } = req.query;
+    const allowed = await getAllowedStudentFilter(req);
+    if (!allowed) return error(res, "Parent record not found", 404);
 
-    let whereClause = {};
-    if (studentId) whereClause.studentId = Number(studentId);
+    let whereClause = { ...allowed.where };
+    if (studentId) {
+      const id = Number(studentId);
+      if (allowed.studentIds && !allowed.studentIds.includes(id)) {
+        return error(res, "No grades found", 404);
+      }
+      whereClause.studentId = id;
+    }
     if (term) whereClause.term = term;
 
     const grades = await prisma.assessment.findMany({
@@ -56,9 +82,17 @@ export const exportGradesToJSONController = async (req, res) => {
 export const exportGradesToCSVController = async (req, res) => {
   try {
     const { studentId, term } = req.query;
+    const allowed = await getAllowedStudentFilter(req);
+    if (!allowed) return error(res, "Parent record not found", 404);
 
-    let whereClause = {};
-    if (studentId) whereClause.studentId = Number(studentId);
+    let whereClause = { ...allowed.where };
+    if (studentId) {
+      const id = Number(studentId);
+      if (allowed.studentIds && !allowed.studentIds.includes(id)) {
+        return error(res, "No grades found", 404);
+      }
+      whereClause.studentId = id;
+    }
     if (term) whereClause.term = term;
 
     const grades = await prisma.assessment.findMany({
@@ -99,9 +133,17 @@ export const exportGradesToCSVController = async (req, res) => {
 export const exportGradesToExcelController = async (req, res) => {
   try {
     const { studentId, term } = req.query;
+    const allowed = await getAllowedStudentFilter(req);
+    if (!allowed) return error(res, "Parent record not found", 404);
 
-    let whereClause = {};
-    if (studentId) whereClause.studentId = Number(studentId);
+    let whereClause = { ...allowed.where };
+    if (studentId) {
+      const id = Number(studentId);
+      if (allowed.studentIds && !allowed.studentIds.includes(id)) {
+        return error(res, "No grades found", 404);
+      }
+      whereClause.studentId = id;
+    }
     if (term) whereClause.term = term;
 
     const grades = await prisma.assessment.findMany({
@@ -154,6 +196,18 @@ export const exportReportCardToPDFController = async (req, res) => {
     });
     if (!reportCard) {
       return error(res, "Report card not found", 404);
+    }
+    if (reportCard.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Report card not found", 404);
+    }
+    if (req.user.role === "PARENT") {
+      const parent = await prisma.parent.findUnique({
+        where: { userId: Number(req.user.id) },
+        include: { students: { where: { id: reportCard.studentId } } },
+      });
+      if (!parent || parent.students.length === 0) {
+        return error(res, "Report card not found", 404);
+      }
     }
 
     // Fetch all assessments for this student + term, grouped by learning area
@@ -220,7 +274,8 @@ export const exportReportCardToPDFController = async (req, res) => {
       average:         totalAvg,
       learningAreas,
       // School settings for header
-      schoolSettings: await prisma.schoolSettings.findFirst() ?? { schoolName: "SchoolHub CBC Academy" },
+      schoolSettings: await prisma.schoolSettings.findFirst({ where: { schoolId: req.user.schoolId } })
+        ?? { schoolName: "SchoolHub CBC Academy" },
       // Attendance for this student
       attendance: await (async () => {
         const att = await prisma.attendance.findMany({
@@ -262,9 +317,17 @@ export const exportReportCardToPDFController = async (req, res) => {
 export const exportCompetencyReportController = async (req, res) => {
   try {
     const { studentId, grade } = req.query;
+    const allowed = await getAllowedStudentFilter(req);
+    if (!allowed) return error(res, "Parent record not found", 404);
 
-    let whereClause = {};
-    if (studentId) whereClause.studentId = Number(studentId);
+    let whereClause = { student: { schoolId: req.user.schoolId } };
+    if (studentId) {
+      const id = Number(studentId);
+      if (allowed.studentIds && !allowed.studentIds.includes(id)) {
+        return error(res, "No competencies found", 404);
+      }
+      whereClause.studentId = id;
+    }
     if (grade) whereClause.grade = grade;
 
     const competencies = await prisma.competency.findMany({
@@ -302,7 +365,7 @@ export const exportAllReportCardsController = async (req, res) => {
   try {
     const { term, year } = req.query;
 
-    let whereClause = {};
+    let whereClause = { student: { schoolId: req.user.schoolId } };
     if (term) whereClause.term = term;
     if (year) whereClause.year = year;
 

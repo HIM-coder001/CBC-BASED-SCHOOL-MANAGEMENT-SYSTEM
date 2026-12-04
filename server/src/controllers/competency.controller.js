@@ -5,6 +5,12 @@ import { success, error } from "../utils/response.js";
 export const createCompetency = async (req, res) => {
   try {
     const { code, name, description, grade, learningAreaId, studentId, level, evidence } = req.body;
+    const student = await prisma.student.findUnique({
+      where: { id: Number(studentId) },
+    });
+    if (!student || student.schoolId !== req.user.schoolId) {
+      return error(res, "Student not found", 404);
+    }
 
     const competency = await prisma.competency.create({
       data: {
@@ -81,6 +87,13 @@ export const updateCompetency = async (req, res) => {
   try {
     const { id } = req.params;
     const { level, evidence, name, description } = req.body;
+    const existing = await prisma.competency.findUnique({
+      where: { id: Number(id) },
+      include: { student: true },
+    });
+    if (!existing || existing.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Competency not found", 404);
+    }
 
     const updated = await prisma.competency.update({
       where: { id: Number(id) },
@@ -107,6 +120,13 @@ export const updateCompetency = async (req, res) => {
 export const deleteCompetency = async (req, res) => {
   try {
     const { id } = req.params;
+    const existing = await prisma.competency.findUnique({
+      where: { id: Number(id) },
+      include: { student: true },
+    });
+    if (!existing || existing.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Competency not found", 404);
+    }
 
     // Delete related skill assessments first
     await prisma.skillAssessment.deleteMany({
