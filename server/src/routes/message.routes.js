@@ -10,7 +10,12 @@ const router = express.Router();
 router.get("/inbox", protect, async (req, res) => {
   try {
     const where = req.user.role === "ADMIN"
-      ? {}  // admin sees everything
+      ? {
+          OR: [
+            { sender: { schoolId: req.user.schoolId } },
+            { recipient: { schoolId: req.user.schoolId } },
+          ],
+        }
       : { recipientId: Number(req.user.id) };
 
     const messages = await prisma.message.findMany({
@@ -30,11 +35,31 @@ router.get("/inbox", protect, async (req, res) => {
 // PUT /api/messages/:id/read — mark a message as read
 router.put("/:id/read", protect, async (req, res) => {
   try {
-    const msg = await prisma.message.update({
+    const msg = await prisma.message.findUnique({
       where: { id: Number(req.params.id) },
+      include: { sender: true, recipient: true },
+    });
+    if (
+      !msg ||
+      (req.user.role !== "ADMIN" &&
+        msg.senderId !== Number(req.user.id) &&
+        msg.recipientId !== Number(req.user.id))
+    ) {
+      return error(res, "Message not found", 404);
+    }
+    if (
+      req.user.role === "ADMIN" &&
+      msg.sender?.schoolId !== req.user.schoolId &&
+      msg.recipient?.schoolId !== req.user.schoolId
+    ) {
+      return error(res, "Message not found", 404);
+    }
+
+    const updated = await prisma.message.update({
+      where: { id: msg.id },
       data: { isRead: true, readAt: new Date() },
     });
-    return success(res, msg, "Message marked as read");
+    return success(res, updated, "Message marked as read");
   } catch (err) {
     return error(res, err.message);
   }
@@ -47,6 +72,17 @@ router.post("/reply", protect, async (req, res) => {
     if (!recipientId || !subject || !content) {
       return error(res, "recipientId, subject, and content are required", 400);
     }
+    const sender = await prisma.user.findUnique({ where: { id: Number(req.user.id) } });
+    const recipient = await prisma.user.findUnique({ where: { id: Number(recipientId) } });
+    if (
+      !sender ||
+      !recipient ||
+      sender.schoolId !== req.user.schoolId ||
+      recipient.schoolId !== req.user.schoolId
+    ) {
+      return error(res, "Recipient not found", 404);
+    }
+
     const msg = await prisma.message.create({
       data: {
         senderId: Number(req.user.id),

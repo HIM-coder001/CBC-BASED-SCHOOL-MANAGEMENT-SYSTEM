@@ -13,18 +13,18 @@ const router = express.Router();
 
 router.post("/",  protect, authorize("ADMIN"),             validate(schemas.createParent), createParent);
 router.get("/",   protect, authorize("ADMIN"),             getAllParents);
-router.get("/me", protect, authorize("PARENT", "ADMIN"),   getParentByUserId);
+router.get("/me", protect, authorize("PARENT"),             getParentByUserId);
 
-router.get("/:id",                  protect,                               getParentDetails);
+router.get("/:id",                  protect, authorize("PARENT", "ADMIN"), getParentDetails);
 router.get("/:parentId/grades",     protect, authorize("PARENT", "ADMIN"), getChildrenGrades);
 router.get("/:parentId/report-cards",protect, authorize("PARENT", "ADMIN"),getChildrenReportCards);
 router.get("/:parentId/attendance", protect, authorize("PARENT", "ADMIN"), getChildrenAttendance);
 router.get("/:parentId/assignments",protect, authorize("PARENT", "ADMIN"), getChildrenAssignments);
-router.get("/:parentId/messages",   protect, authorize("PARENT", "ADMIN", "TEACHER"), getMessages);
+router.get("/:parentId/messages",   protect, authorize("PARENT", "ADMIN"), getMessages);
 
 router.post("/:parentId/messages",  protect, authorize("PARENT"),          validate(schemas.sendParentMessage), sendMessageToTeacher);
-router.put("/messages/:id/read",    protect,                               markMessageAsRead);
-router.put("/:id",                  protect,                               validate(schemas.updateParent),      updateParent);
+router.put("/messages/:id/read",    protect, authorize("PARENT", "ADMIN", "TEACHER"), markMessageAsRead);
+router.put("/:id",                  protect, authorize("PARENT", "ADMIN"), validate(schemas.updateParent),      updateParent);
 router.delete("/:id",               protect, authorize("ADMIN"),           deleteParent);
 
 export default router;

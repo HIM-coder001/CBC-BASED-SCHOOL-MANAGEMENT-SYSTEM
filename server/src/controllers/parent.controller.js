@@ -1,6 +1,18 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
 
+const findAuthorizedParent = async (parentId, req) => {
+  const parent = await prisma.parent.findUnique({
+    where: { id: Number(parentId) },
+    include: { user: true, students: true },
+  });
+
+  if (!parent || parent.user?.schoolId !== req.user.schoolId) return null;
+  if (req.user.role === "ADMIN") return parent;
+  if (req.user.role === "PARENT" && parent.userId === Number(req.user.id)) return parent;
+  return null;
+};
+
 // GET ALL PARENTS (for admin dropdowns)
 export const getAllParents = async (req, res) => {
   try {
@@ -19,6 +31,19 @@ export const getAllParents = async (req, res) => {
 export const createParent = async (req, res) => {
   try {
     const { fullName, email, phone, occupation, userId } = req.body;
+    if (!userId) return error(res, "userId is required", 400);
+
+    const user = await prisma.user.findUnique({ where: { id: Number(userId) } });
+    if (
+      !user ||
+      user.role !== "PARENT" ||
+      user.schoolId !== req.user.schoolId
+    ) {
+      return error(res, "A valid parent user in this school is required", 400);
+    }
+
+    const existing = await prisma.parent.findUnique({ where: { userId: Number(userId) } });
+    if (existing) return error(res, "This user already has a parent record", 400);
 
     const parent = await prisma.parent.create({
       data: {
@@ -51,6 +76,8 @@ export const createParent = async (req, res) => {
 export const getParentDetails = async (req, res) => {
   try {
     const { id } = req.params;
+    const authorizedParent = await findAuthorizedParent(id, req);
+    if (!authorizedParent) return error(res, "Parent not found", 404);
 
     const parent = await prisma.parent.findUnique({
       where: { id: Number(id) },
@@ -74,6 +101,8 @@ export const getParentDetails = async (req, res) => {
 export const getChildrenGrades = async (req, res) => {
   try {
     const { parentId } = req.params;
+    const authorizedParent = await findAuthorizedParent(parentId, req);
+    if (!authorizedParent) return error(res, "Parent not found", 404);
 
     const parent = await prisma.parent.findUnique({
       where: { id: Number(parentId) },
@@ -117,6 +146,9 @@ export const getChildrenGrades = async (req, res) => {
 export const getChildrenReportCards = async (req, res) => {
   try {
     const { parentId } = req.params;
+    const authorizedParent = await findAuthorizedParent(parentId, req);
+    if (!authorizedParent) return error(res, "Parent not found", 404);
+
     const parent = await prisma.parent.findUnique({
       where: { id: Number(parentId) },
       include: {
@@ -139,6 +171,8 @@ export const getChildrenAttendance = async (req, res) => {
   try {
     const { parentId } = req.params;
     const { term, year } = req.query;
+    const authorizedParent = await findAuthorizedParent(parentId, req);
+    if (!authorizedParent) return error(res, "Parent not found", 404);
 
     const parent = await prisma.parent.findUnique({
       where: { id: Number(parentId) },
@@ -206,6 +240,8 @@ export const getChildrenAssignments = async (req, res) => {
   try {
     const { parentId } = req.params;
     const { status } = req.query;
+    const authorizedParent = await findAuthorizedParent(parentId, req);
+    if (!authorizedParent) return error(res, "Parent not found", 404);
 
     const parent = await prisma.parent.findUnique({
       where: { id: Number(parentId) },
@@ -263,17 +299,16 @@ export const sendMessageToTeacher = async (req, res) => {
       return error(res, "teacherId, subject, and content are required", 400);
     }
 
-    const parent = await prisma.parent.findUnique({
-      where: { id: Number(parentId) },
-      include: { user: true },
-    });
+    const parent = await findAuthorizedParent(parentId, req);
     if (!parent) return error(res, "Parent not found", 404);
 
     // teacherId is Teacher.id — we need the teacher's User.id for the message
     const teacher = await prisma.teacher.findUnique({
       where: { id: Number(teacherId) },
     });
-    if (!teacher) return error(res, "Teacher not found", 404);
+    if (!teacher || teacher.schoolId !== req.user.schoolId) {
+      return error(res, "Teacher not found", 404);
+    }
 
     const message = await prisma.message.create({
       data: {
@@ -296,12 +331,7 @@ export const sendMessageToTeacher = async (req, res) => {
 export const getMessages = async (req, res) => {
   try {
     const { parentId } = req.params;
-
-    const parent = await prisma.parent.findUnique({
-      where: { id: Number(parentId) },
-      include: { user: true },
-    });
-
+    const parent = await findAuthorizedParent(parentId, req);
     if (!parent) {
       return error(res, "Parent not found", 404);
     }
@@ -331,8 +361,29 @@ export const markMessageAsRead = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const message = await prisma.message.update({
+    const message = await prisma.message.findUnique({
       where: { id: Number(id) },
+      include: { sender: true, recipient: true },
+    });
+    if (
+      !message ||
+      (req.user.role !== "ADMIN" &&
+        message.senderId !== Number(req.user.id) &&
+        message.recipientId !== Number(req.user.id))
+    ) {
+      return error(res, "Message not found", 404);
+    }
+    if (req.user.role === "ADMIN") {
+      if (
+        message.sender?.schoolId !== req.user.schoolId &&
+        message.recipient?.schoolId !== req.user.schoolId
+      ) {
+        return error(res, "Message not found", 404);
+      }
+    }
+
+    const updated = await prisma.message.update({
+      where: { id: message.id },
       data: {
         isRead: true,
         readAt: new Date(),
@@ -343,7 +394,7 @@ export const markMessageAsRead = async (req, res) => {
       },
     });
 
-    return success(res, message, "Message marked as read");
+    return success(res, updated, "Message marked as read");
   } catch (err) {
     return error(res, err.message);
   }
@@ -354,6 +405,8 @@ export const updateParent = async (req, res) => {
   try {
     const { id } = req.params;
     const { fullName, email, phone, occupation } = req.body;
+    const authorizedParent = await findAuthorizedParent(id, req);
+    if (!authorizedParent) return error(res, "Parent not found", 404);
 
     const updated = await prisma.parent.update({
       where: { id: Number(id) },
@@ -386,7 +439,9 @@ export const getParentByUserId = async (req, res) => {
         user: true,
       },
     });
-    if (!parent) return error(res, "Parent record not found", 404);
+    if (!parent || parent.user?.schoolId !== req.user.schoolId) {
+      return error(res, "Parent record not found", 404);
+    }
     return success(res, parent, "Parent details retrieved successfully");
   } catch (err) {
     return error(res, err.message);
@@ -397,6 +452,8 @@ export const getParentByUserId = async (req, res) => {
 export const deleteParent = async (req, res) => {
   try {
     const { id } = req.params;
+    const authorizedParent = await findAuthorizedParent(id, req);
+    if (!authorizedParent) return error(res, "Parent not found", 404);
 
     await prisma.parent.delete({
       where: { id: Number(id) },
