@@ -2,10 +2,6 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
-import path from "path";
-import { fileURLToPath } from "url";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 import studentRoutes      from "./routes/student.routes.js";
 import classRoutes        from "./routes/class.routes.js";
@@ -58,10 +54,16 @@ app.use(cors({
 }));
 
 // Body parsing + sanitization
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({
+  limit: "1mb",
+  verify: (req, _res, buf) => {
+    if (req.originalUrl.includes("/mpesa/callback") || req.originalUrl.includes("/mpesa/paybill")) {
+      req.rawBody = buf.toString("utf8");
+    }
+  },
+}));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use(sanitizeBody);
-app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 
 // Request logging
 app.use((req, _res, next) => {
@@ -88,6 +90,12 @@ const apiLimiter = rateLimit({
 
 app.use("/api/auth/login",    loginLimiter);
 app.use("/api/v1/auth/login", loginLimiter);
+app.use("/api/auth/register-school", loginLimiter);
+app.use("/api/v1/auth/register-school", loginLimiter);
+app.use("/api/auth/forgot-password", loginLimiter);
+app.use("/api/v1/auth/forgot-password", loginLimiter);
+app.use("/api/auth/reset-password", loginLimiter);
+app.use("/api/v1/auth/reset-password", loginLimiter);
 app.use("/api",    apiLimiter);
 app.use("/api/v1", apiLimiter);
 

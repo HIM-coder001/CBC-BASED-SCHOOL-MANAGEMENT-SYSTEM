@@ -3,6 +3,9 @@ dotenv.config();
 
 // Fail fast if critical env vars are missing
 const REQUIRED_ENV = ["JWT_SECRET", "DATABASE_URL"];
+if (process.env.NODE_ENV === "production") {
+  REQUIRED_ENV.push("MPESA_CALLBACK_SECRET");
+}
 const missing = REQUIRED_ENV.filter(k => !process.env[k]);
 if (missing.length > 0) {
   console.error(`[FATAL] Missing env vars: ${missing.join(", ")}`);
