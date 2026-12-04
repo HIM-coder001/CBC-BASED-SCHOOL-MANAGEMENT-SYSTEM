@@ -19,6 +19,7 @@ const gradeFromScore = (score) => {
 export const getSessions = async (req, res) => {
   try {
     const sessions = await prisma.examSession.findMany({
+      where: { schoolId: req.user.schoolId },
       include: { subjects: true, _count: { select: { results: true } } },
       orderBy: { createdAt: "desc" },
     });
@@ -34,6 +35,7 @@ export const createSession = async (req, res) => {
     if (!name || !year) return error(res, "name and year required", 400);
     const session = await prisma.examSession.create({
       data: {
+        schoolId: req.user.schoolId,
         name,
         type: type ?? "MOCK",
         year: Number(year),
@@ -55,6 +57,16 @@ export const recordResult = async (req, res) => {
     const { studentId, examSubjectId, examSessionId, score } = req.body;
     if (!studentId || !examSubjectId || !examSessionId || score == null) {
       return error(res, "studentId, examSubjectId, examSessionId, score required", 400);
+    }
+    const student = await prisma.student.findUnique({ where: { id: Number(studentId) } });
+    const session = await prisma.examSession.findUnique({ where: { id: Number(examSessionId) } });
+    const subject = await prisma.examSubject.findUnique({ where: { id: Number(examSubjectId) } });
+    if (
+      !student || student.schoolId !== req.user.schoolId ||
+      !session || session.schoolId !== req.user.schoolId ||
+      !subject || subject.examSessionId !== Number(examSessionId)
+    ) {
+      return error(res, "Student or exam session not found", 404);
     }
     const { grade, points } = gradeFromScore(Number(score));
     const result = await prisma.examResult.upsert({
@@ -85,6 +97,10 @@ export const recordResult = async (req, res) => {
 export const getSessionAnalysis = async (req, res) => {
   try {
     const sessionId = Number(req.params.id);
+    const session = await prisma.examSession.findUnique({ where: { id: sessionId } });
+    if (!session || session.schoolId !== req.user.schoolId) {
+      return error(res, "Exam session not found", 404);
+    }
     const results = await prisma.examResult.findMany({
       where: { examSessionId: sessionId },
       include: { student: { include: { class: true } }, examSubject: true },

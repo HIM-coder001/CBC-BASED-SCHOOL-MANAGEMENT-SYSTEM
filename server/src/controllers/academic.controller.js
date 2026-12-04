@@ -4,6 +4,7 @@ import { success, error } from "../utils/response.js";
 export const getAcademicYears = async (req, res) => {
   try {
     const years = await prisma.academicYear.findMany({
+      where: { schoolId: req.user.schoolId },
       include: { terms: true },
       orderBy: { year: "desc" },
     });
@@ -18,10 +19,10 @@ export const createAcademicYear = async (req, res) => {
     const { year, isCurrent } = req.body;
     if (!year) return error(res, "year required", 400);
     if (isCurrent) {
-      await prisma.academicYear.updateMany({ data: { isCurrent: false } });
+      await prisma.academicYear.updateMany({ where: { schoolId: req.user.schoolId }, data: { isCurrent: false } });
     }
     const ay = await prisma.academicYear.create({
-      data: { year: Number(year), isCurrent: !!isCurrent },
+      data: { schoolId: req.user.schoolId, year: Number(year), isCurrent: !!isCurrent },
     });
     return success(res, ay, "Academic year created");
   } catch (err) {
@@ -35,6 +36,12 @@ export const createTerm = async (req, res) => {
     const { name, startDate, endDate, academicYearId, isLocked } = req.body;
     if (!name || !startDate || !endDate || !academicYearId) {
       return error(res, "name, startDate, endDate, academicYearId required", 400);
+    }
+    const academicYear = await prisma.academicYear.findUnique({
+      where: { id: Number(academicYearId) },
+    });
+    if (!academicYear || academicYear.schoolId !== req.user.schoolId) {
+      return error(res, "Academic year not found", 404);
     }
     const term = await prisma.term.create({
       data: {
@@ -53,8 +60,15 @@ export const createTerm = async (req, res) => {
 
 export const lockTerm = async (req, res) => {
   try {
-    const term = await prisma.term.update({
+    const existing = await prisma.term.findUnique({
       where: { id: Number(req.params.id) },
+      include: { academicYear: true },
+    });
+    if (!existing || existing.academicYear?.schoolId !== req.user.schoolId) {
+      return error(res, "Not found", 404);
+    }
+    const term = await prisma.term.update({
+      where: { id: existing.id },
       data: { isLocked: true },
     });
     return success(res, term, "Term locked");

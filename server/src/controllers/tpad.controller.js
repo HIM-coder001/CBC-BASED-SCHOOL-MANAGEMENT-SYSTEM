@@ -13,6 +13,7 @@ export const getSubmissions = async (req, res) => {
       const teacher = await prisma.teacher.findUnique({ where: { userId: req.user.id } });
       if (teacher) where.teacherId = teacher.id;
     }
+    where.teacher = { schoolId: req.user.schoolId };
 
     const subs = await prisma.tpadSubmission.findMany({
       where,
@@ -35,6 +36,10 @@ export const upsertSubmission = async (req, res) => {
       tid = teacher.id;
     }
     if (!tid || !term || !year) return error(res, "teacherId, term, year required", 400);
+    const teacher = await prisma.teacher.findUnique({ where: { id: tid } });
+    if (!teacher || teacher.schoolId !== req.user.schoolId) {
+      return error(res, "Teacher not found", 404);
+    }
 
     const sub = await prisma.tpadSubmission.upsert({
       where: { teacherId_term_year: { teacherId: tid, term, year: Number(year) } },
@@ -54,8 +59,15 @@ export const reviewSubmission = async (req, res) => {
     if (!["APPROVED", "REJECTED", "SUBMITTED"].includes(status)) {
       return error(res, "Invalid status", 400);
     }
-    const sub = await prisma.tpadSubmission.update({
+    const existing = await prisma.tpadSubmission.findUnique({
       where: { id: Number(req.params.id) },
+      include: { teacher: true },
+    });
+    if (!existing || existing.teacher?.schoolId !== req.user.schoolId) {
+      return error(res, "Not found", 404);
+    }
+    const sub = await prisma.tpadSubmission.update({
+      where: { id: existing.id },
       data: { status, reviewedBy: req.user.id },
       include: { teacher: true },
     });

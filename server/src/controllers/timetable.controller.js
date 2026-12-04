@@ -24,7 +24,7 @@ export const createSubject = async (req, res) => {
 export const getTimetable = async (req, res) => {
   try {
     const { classId, teacherId } = req.query;
-    const where = {};
+    const where = { class: { schoolId: req.user.schoolId } };
     if (classId) where.classId = Number(classId);
     if (teacherId) where.teacherId = Number(teacherId);
 
@@ -44,6 +44,14 @@ export const createSlot = async (req, res) => {
     const { dayOfWeek, period, room, classId, teacherId, subjectId } = req.body;
     if (!dayOfWeek || !period || !classId || !teacherId || !subjectId) {
       return error(res, "dayOfWeek, period, classId, teacherId, subjectId required", 400);
+    }
+    const cls = await prisma.class.findUnique({ where: { id: Number(classId) } });
+    const teacher = await prisma.teacher.findUnique({ where: { id: Number(teacherId) } });
+    if (
+      !cls || cls.schoolId !== req.user.schoolId ||
+      !teacher || teacher.schoolId !== req.user.schoolId
+    ) {
+      return error(res, "Class or teacher not found", 404);
     }
 
     const conflict = await prisma.timetableSlot.findFirst({
@@ -75,7 +83,14 @@ export const createSlot = async (req, res) => {
 
 export const deleteSlot = async (req, res) => {
   try {
-    await prisma.timetableSlot.delete({ where: { id: Number(req.params.id) } });
+    const slot = await prisma.timetableSlot.findUnique({
+      where: { id: Number(req.params.id) },
+      include: { class: true },
+    });
+    if (!slot || slot.class?.schoolId !== req.user.schoolId) {
+      return error(res, "Not found", 404);
+    }
+    await prisma.timetableSlot.delete({ where: { id: slot.id } });
     return success(res, null, "Slot deleted");
   } catch (err) {
     if (err.code === "P2025") return error(res, "Not found", 404);

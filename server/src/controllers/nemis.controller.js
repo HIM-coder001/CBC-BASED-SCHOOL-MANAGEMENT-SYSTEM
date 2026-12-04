@@ -4,6 +4,7 @@ import { success, error } from "../utils/response.js";
 export const exportStudents = async (req, res) => {
   try {
     const students = await prisma.student.findMany({
+      where: { schoolId: req.user.schoolId },
       include: { class: true, parent: true },
       orderBy: { admissionNo: "asc" },
     });
@@ -30,7 +31,10 @@ export const exportStudents = async (req, res) => {
 
 export const exportTeachers = async (req, res) => {
   try {
-    const teachers = await prisma.teacher.findMany({ orderBy: { tscNo: "asc" } });
+    const teachers = await prisma.teacher.findMany({
+      where: { schoolId: req.user.schoolId },
+      orderBy: { tscNo: "asc" },
+    });
     const rows = teachers.map((t) => ({
       tscNo: t.tscNo,
       fullName: t.fullName,
@@ -54,15 +58,23 @@ export const updateNemisUpi = async (req, res) => {
     if (!type || !id) return error(res, "type and id required", 400);
 
     if (type === "student") {
+      const existing = await prisma.student.findUnique({ where: { id: Number(id) } });
+      if (!existing || existing.schoolId !== req.user.schoolId) {
+        return error(res, "Student not found", 404);
+      }
       const s = await prisma.student.update({
-        where: { id: Number(id) },
+        where: { id: existing.id },
         data: { nemisUpi },
       });
       return success(res, s, "Student NEMIS UPI updated");
     }
     if (type === "teacher") {
+      const existing = await prisma.teacher.findUnique({ where: { id: Number(id) } });
+      if (!existing || existing.schoolId !== req.user.schoolId) {
+        return error(res, "Teacher not found", 404);
+      }
       const t = await prisma.teacher.update({
-        where: { id: Number(id) },
+        where: { id: existing.id },
         data: { nemisUpi },
       });
       return success(res, t, "Teacher NEMIS UPI updated");
