@@ -16,6 +16,10 @@ export const createAssessment = async (req, res) => {
     if (assessmentType && !VALID_TYPES.includes(assessmentType)) {
       return error(res, `Invalid assessmentType. Must be one of: ${VALID_TYPES.join(", ")}` , 400);
     }
+    const student = await prisma.student.findUnique({ where: { id: Number(studentId) } });
+    if (!student || student.schoolId !== req.user.schoolId) {
+      return error(res, "Student not found", 404);
+    }
     const assessment = await prisma.assessment.create({
       data: {
         studentId: Number(studentId),
@@ -69,6 +73,13 @@ export const updateAssessment = async (req, res) => {
     if (assessmentType && !VALID_TYPES.includes(assessmentType)) {
       return error(res, `Invalid assessmentType. Must be one of: ${VALID_TYPES.join(", ")}` , 400);
     }
+    const existing = await prisma.assessment.findUnique({
+      where: { id: Number(id) },
+      include: { student: true },
+    });
+    if (!existing || existing.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Record not found", 404);
+    }
     const assessment = await prisma.assessment.update({
       where: { id: Number(id) },
       data: req.body,
@@ -84,7 +95,14 @@ export const updateAssessment = async (req, res) => {
 export const deleteAssessment = async (req, res) => {
   try {
     const { id } = req.params;
-    await prisma.assessment.delete({ where: { id: Number(id) } });
+    const existing = await prisma.assessment.findUnique({
+      where: { id: Number(id) },
+      include: { student: true },
+    });
+    if (!existing || existing.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Record not found", 404);
+    }
+    await prisma.assessment.delete({ where: { id: existing.id } });
     return success(res, null, "Assessment deleted successfully");
   } catch (err) {
     if (err.code === "P2025") return error(res, "Record not found", 404);
@@ -108,6 +126,16 @@ export const bulkCreateAssessments = async (req, res) => {
     const invalid = entries.find(e => !VALID_SCORES.includes(e.score));
     if (invalid) {
       return error(res, `Invalid score "${invalid.score}". Must be one of: EE, ME, AE, BE`, 400);
+    }
+    const students = await prisma.student.findMany({
+      where: {
+        schoolId: req.user.schoolId,
+        id: { in: entries.map((entry) => Number(entry.studentId)) },
+      },
+      select: { id: true },
+    });
+    if (students.length !== entries.length) {
+      return error(res, "One or more students are not in this school", 404);
     }
 
     // Use createMany with skipDuplicates — existing records are left untouched
