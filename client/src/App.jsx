@@ -1,40 +1,41 @@
-import { useEffect } from 'react'
+import { useEffect, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { useAuthStore } from './store'
 import ProtectedRoute from './components/ProtectedRoute'
 import RoleRoute from './components/RoleRoute'
 import ErrorBoundary from './components/ErrorBoundary'
 
-import Login from './pages/Login'
-import ResetPassword from './pages/ResetPassword'
-import Dashboard from './pages/Dashboard'
-import Students from './pages/Students'
-import Teachers from './pages/Teachers'
-import Classes from './pages/Classes'
-import Attendance from './pages/Attendance'
-import Assignments from './pages/Assignments'
-import Grades from './pages/Grades'
-import Competencies from './pages/Competencies'
-import LearnerProfiles from './pages/LearnerProfiles'
-import ReportCards from './pages/ReportCards'
-import ParentPortal from './pages/ParentPortal'
-import Parents from './pages/Parents'
-import Messages from './pages/Messages'
-import Settings from './pages/Settings'
-import Fees from './pages/Fees'
-import Users from './pages/Users'
-import ImportData from './pages/ImportData'
-import Analytics from './pages/Analytics'
-import Academic from './pages/Academic'
-import Timetable from './pages/Timetable'
-import Transport from './pages/Transport'
-import Discipline from './pages/Discipline'
-import Library from './pages/Library'
-import Tpad from './pages/Tpad'
-import Exams from './pages/Exams'
-import Nemis from './pages/Nemis'
-import Landing from './pages/Landing'
-import NotFound from './pages/NotFound'
+const Login = lazy(() => import('./pages/Login'))
+const Register = lazy(() => import('./pages/Register'))
+const ResetPassword = lazy(() => import('./pages/ResetPassword'))
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Students = lazy(() => import('./pages/Students'))
+const Teachers = lazy(() => import('./pages/Teachers'))
+const Classes = lazy(() => import('./pages/Classes'))
+const Attendance = lazy(() => import('./pages/Attendance'))
+const Assignments = lazy(() => import('./pages/Assignments'))
+const Grades = lazy(() => import('./pages/Grades'))
+const Competencies = lazy(() => import('./pages/Competencies'))
+const LearnerProfiles = lazy(() => import('./pages/LearnerProfiles'))
+const ReportCards = lazy(() => import('./pages/ReportCards'))
+const ParentPortal = lazy(() => import('./pages/ParentPortal'))
+const Parents = lazy(() => import('./pages/Parents'))
+const Messages = lazy(() => import('./pages/Messages'))
+const Settings = lazy(() => import('./pages/Settings'))
+const Fees = lazy(() => import('./pages/Fees'))
+const Users = lazy(() => import('./pages/Users'))
+const ImportData = lazy(() => import('./pages/ImportData'))
+const Analytics = lazy(() => import('./pages/Analytics'))
+const Academic = lazy(() => import('./pages/Academic'))
+const Timetable = lazy(() => import('./pages/Timetable'))
+const Transport = lazy(() => import('./pages/Transport'))
+const Discipline = lazy(() => import('./pages/Discipline'))
+const Library = lazy(() => import('./pages/Library'))
+const Tpad = lazy(() => import('./pages/Tpad'))
+const Exams = lazy(() => import('./pages/Exams'))
+const Nemis = lazy(() => import('./pages/Nemis'))
+const Landing = lazy(() => import('./pages/Landing'))
+const NotFound = lazy(() => import('./pages/NotFound'))
 
 function App() {
   const { loadUser } = useAuthStore()
@@ -46,8 +47,10 @@ function App() {
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <ErrorBoundary>
+        <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-500">Loading...</div>}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/landing" element={<Landing />} />
 
@@ -84,6 +87,7 @@ function App() {
 
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
       </ErrorBoundary>
     </BrowserRouter>
   )

@@ -5,9 +5,9 @@ import EduLinkLogo from '../components/EduLinkLogo'
 import {
   Users, GraduationCap, DollarSign, BarChart3, CalendarCheck,
   FileText, Award, MessageSquare, Shield, BookOpen, ChevronDown,
-  CheckCircle, ArrowRight, Bus, ClipboardList, Upload, Settings,
+  CheckCircle, ArrowRight, Bus, Settings,
   Twitter, Linkedin, Facebook, Mail, Phone, MapPin,
-  Star, TrendingUp, Clock, Zap, Globe, Lock,
+  Star, Zap, Globe, Lock,
 } from 'lucide-react'
 
 /* ── FEATURES ──────────────────────────────────────────────────────────── */
@@ -137,9 +137,9 @@ export default function Landing() {
             <Link to="/login" className="hidden sm:block text-sm font-medium text-slate-600 hover:text-brand-600 transition-colors">
               Sign in
             </Link>
-            <Link to="/login"
+            <Link to="/register"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition-all">
-              Request Demo
+              Create school
             </Link>
           </div>
         </div>
@@ -158,7 +158,7 @@ export default function Landing() {
             <div>
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-100 border border-brand-200 mb-6">
                 <span className="w-1.5 h-1.5 rounded-full bg-brand-500 animate-pulse" />
-                <span className="text-brand-700 text-xs font-semibold">Kenya's #1 CBC School Platform</span>
+                <span className="text-brand-700 text-xs font-semibold">Kenya&apos;s #1 CBC School Platform</span>
               </div>
 
               <h1 className="text-4xl lg:text-5xl font-extrabold text-slate-900 leading-[1.1] tracking-tight mb-6">
@@ -168,13 +168,13 @@ export default function Landing() {
               </h1>
 
               <p className="text-slate-500 text-lg leading-relaxed mb-8 max-w-lg">
-                Connect teachers, students, parents, and administrators in one platform built from the ground up for Kenya's CBC curriculum : with M-Pesa fees, NEMIS exports, and real-time analytics.
+                Connect teachers, students, parents, and administrators in one platform built from the ground up for Kenya&apos;s CBC curriculum : with M-Pesa fees, NEMIS exports, and real-time analytics.
               </p>
 
               <div className="flex flex-col sm:flex-row gap-3 mb-10">
-                <Link to="/login"
+                <Link to="/register"
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold transition-all shadow-lg shadow-brand-200">
-                  Get Started Free <ArrowRight className="w-4 h-4" />
+                  Create Your School <ArrowRight className="w-4 h-4" />
                 </Link>
                 <a href="#how-it-works"
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-semibold border border-slate-200 transition-all">
@@ -424,9 +424,9 @@ export default function Landing() {
                 ))}
               </ul>
 
-              <Link to="/login"
+              <Link to={activeRole === 'Admin' ? '/register' : '/login'}
                 className="mt-8 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition-all">
-                Get started as {activeRole} <ArrowRight className="w-4 h-4" />
+                {activeRole === 'Admin' ? 'Create a school account' : `Sign in as ${activeRole}`} <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
 
@@ -452,7 +452,7 @@ export default function Landing() {
                   <div className="bg-white rounded-xl border border-slate-100 p-3 shadow-soft">
                     <div className="text-xs font-semibold text-slate-600 mb-2">{role.features[0]}</div>
                     <div className="space-y-1.5">
-                      {['Grade 4 Mango', 'Grade 5 Cedar', 'Grade 6 Baobab'].map((cls, i) => (
+                      {['Grade 4 Mango', 'Grade 5 Cedar', 'Grade 6 Baobab'].map((cls) => (
                         <div key={cls} className="flex items-center justify-between py-1.5 border-b border-slate-50 last:border-0">
                           <span className="text-xs text-slate-700">{cls}</span>
                           <div className="flex gap-1">
@@ -515,7 +515,7 @@ export default function Landing() {
                 <div className="flex gap-0.5 mb-4">
                   {[...Array(5)].map((_, i) => <Star key={i} className="w-4 h-4 text-amber-400 fill-amber-400" />)}
                 </div>
-                <p className="text-sm text-slate-600 leading-relaxed flex-1 mb-5">"{quote}"</p>
+                <p className="text-sm text-slate-600 leading-relaxed flex-1 mb-5">&quot;{quote}&quot;</p>
                 <div className="flex items-center gap-3 pt-4 border-t border-slate-100">
                   <div className="w-9 h-9 rounded-full bg-brand-600 flex items-center justify-center text-white font-bold text-sm shrink-0">
                     {name[0]}
@@ -566,7 +566,7 @@ export default function Landing() {
                     </li>
                   ))}
                 </ul>
-                <Link to="/login"
+                <Link to={name === 'Custom' ? '/login' : '/register'}
                   className={`w-full py-2.5 rounded-xl font-semibold text-sm text-center transition-all block ${highlight
                     ? 'bg-white text-brand-700 hover:bg-brand-50'
                     : 'bg-brand-600 text-white hover:bg-brand-700'}`}>
@@ -620,9 +620,9 @@ export default function Landing() {
             Ready to simplify school<br />management?
           </h2>
           <p className="text-slate-400 mb-8 text-lg">Join schools across Kenya running on EduLink today.</p>
-          <Link to="/login"
+          <Link to="/register"
             className="inline-flex items-center gap-2 px-8 py-4 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-base transition-all shadow-xl shadow-brand-900/40 hover:-translate-y-0.5">
-            Schedule Free Demo <ArrowRight className="w-4 h-4" />
+            Create Your School <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
       </section>
@@ -635,7 +635,7 @@ export default function Landing() {
             <div className="col-span-2">
               <EduLinkLogoWhite size={30} />
               <p className="mt-3 text-slate-500 text-sm max-w-xs leading-relaxed">
-                Kenya's CBC-aligned school management platform. Built for teachers, parents, and administrators who care about outcomes.
+                Kenya&apos;s CBC-aligned school management platform. Built for teachers, parents, and administrators who care about outcomes.
               </p>
               <div className="flex gap-3 mt-5">
                 {[Twitter, Linkedin, Facebook].map((Icon, i) => (

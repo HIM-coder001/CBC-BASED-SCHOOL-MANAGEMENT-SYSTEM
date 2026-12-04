@@ -63,7 +63,7 @@ export default function Login() {
 
         <div>
           <h1 className="text-4xl font-bold text-white leading-tight mb-4">
-            Kenya's CBC school<br />management platform
+            Kenya&apos;s CBC school<br />management platform
           </h1>
           <p className="text-slate-400 text-lg leading-relaxed">
             Connect admins, teachers, parents and students. CBC assessments, M-Pesa fees, NEMIS exports and real-time analytics — all in one place.
@@ -153,6 +153,10 @@ export default function Login() {
               {loading ? 'Signing in…' : 'Sign in'}
             </button>
           </form>
+
+          <p className="mt-5 text-center text-sm text-slate-500">
+            New to EduLink? <Link to="/register" className="text-brand-600 font-medium hover:underline">Create your school</Link>
+          </p>
 
           <p className="mt-4 text-center text-sm text-slate-500">
             <button type="button" className="text-brand-600 hover:underline" onClick={async () => {

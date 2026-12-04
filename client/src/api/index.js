@@ -27,6 +27,7 @@ api.interceptors.response.use(
 
 export const authAPI = {
   login: (email, password) => api.post('/auth/login', { email, password }),
+  registerSchool: (data) => api.post('/auth/register-school', data),
   forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
   resetPassword: (token, password) => api.post('/auth/reset-password', { token, password }),
   adminResetPassword: (userId, password) => api.post('/auth/admin-reset-password', { userId, password }),
@@ -85,6 +86,8 @@ export const assignmentAPI = {
       headers: { 'Content-Type': 'multipart/form-data' },
     }),
   grade: (assignmentId, studentId, data) => api.put(`/assignments/${assignmentId}/grade/${studentId}`, data),
+  downloadSubmission: (assignmentId, studentId) =>
+    api.get(`/assignments/${assignmentId}/submissions/${studentId}/file`, { responseType: 'blob' }),
   update: (id, data) => api.put(`/assignments/${id}`, data),
   delete: (id) => api.delete(`/assignments/${id}`),
 }
