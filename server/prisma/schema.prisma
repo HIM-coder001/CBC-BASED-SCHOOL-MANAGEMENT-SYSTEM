@@ -26,6 +26,9 @@ model School {
   teachers  Teacher[]
   classes   Class[]
   settings  SchoolSettings[]
+  feeStructures FeeStructure[]
+  academicYears AcademicYear[]
+  examSessions ExamSession[]
 }
 
 model User {
@@ -329,6 +332,8 @@ model LearnerProfile {
 
 model FeeStructure {
   id          Int    @id @default(autoincrement())
+  schoolId    Int    @default(1)
+  school      School @relation(fields: [schoolId], references: [id])
   grade       String
   term        String
   year        Int
@@ -339,7 +344,7 @@ model FeeStructure {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now()) @updatedAt
 
-  @@unique([grade, term, year])
+  @@unique([schoolId, grade, term, year])
 }
 
 model FeePayment {
@@ -418,10 +423,13 @@ model SchoolSettings {
 
 model AcademicYear {
   id        Int      @id @default(autoincrement())
-  year      Int      @unique
+  schoolId  Int      @default(1)
+  school    School   @relation(fields: [schoolId], references: [id])
+  year      Int
   isCurrent Boolean  @default(false)
   terms     Term[]
   createdAt DateTime @default(now())
+  @@unique([schoolId, year])
 }
 
 model Term {
@@ -568,6 +576,8 @@ model TpadSubmission {
 
 model ExamSession {
   id        Int          @id @default(autoincrement())
+  schoolId  Int          @default(1)
+  school    School       @relation(fields: [schoolId], references: [id])
   name      String
   type      ExamType     @default(MOCK)
   year      Int

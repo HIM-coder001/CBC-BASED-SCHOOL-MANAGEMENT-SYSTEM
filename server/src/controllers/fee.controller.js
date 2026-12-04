@@ -13,9 +13,9 @@ export const createFeeStructure = async (req, res) => {
       return error(res, "grade, term, year, and amount are required", 400);
     }
     const structure = await prisma.feeStructure.upsert({
-      where: { grade_term_year: { grade, term, year: Number(year) } },
+      where: { schoolId_grade_term_year: { schoolId: req.user.schoolId, grade, term, year: Number(year) } },
       update: { amount: Number(amount), description },
-      create: { grade, term, year: Number(year), amount: Number(amount), description },
+      create: { schoolId: req.user.schoolId, grade, term, year: Number(year), amount: Number(amount), description },
     });
     return success(res, structure, "Fee structure saved");
   } catch (err) {
@@ -26,6 +26,7 @@ export const createFeeStructure = async (req, res) => {
 export const getFeeStructures = async (req, res) => {
   try {
     const structures = await prisma.feeStructure.findMany({
+      where: { schoolId: req.user.schoolId },
       orderBy: [{ year: "desc" }, { grade: "asc" }, { term: "asc" }],
     });
     return success(res, structures, "Fee structures fetched");
@@ -36,7 +37,11 @@ export const getFeeStructures = async (req, res) => {
 
 export const deleteFeeStructure = async (req, res) => {
   try {
-    await prisma.feeStructure.delete({ where: { id: Number(req.params.id) } });
+    const existing = await prisma.feeStructure.findUnique({ where: { id: Number(req.params.id) } });
+    if (!existing || existing.schoolId !== req.user.schoolId) {
+      return error(res, "Record not found", 404);
+    }
+    await prisma.feeStructure.delete({ where: { id: existing.id } });
     return success(res, null, "Fee structure deleted");
   } catch (err) {
     if (err.code === "P2025") return error(res, "Record not found", 404);
@@ -52,6 +57,10 @@ export const recordPayment = async (req, res) => {
     const { studentId, amount, method, mpesaRef, notes, term, year } = req.body;
     if (!studentId || !amount || !term || !year) {
       return error(res, "studentId, amount, term, and year are required", 400);
+    }
+    const student = await prisma.student.findUnique({ where: { id: Number(studentId) } });
+    if (!student || student.schoolId !== req.user.schoolId) {
+      return error(res, "Student not found", 404);
     }
     const payment = await prisma.feePayment.create({
       data: {
@@ -83,7 +92,7 @@ const syncInvoice = async (studentId, term, year) => {
   if (!student?.class?.grade) return;
 
   const structure = await prisma.feeStructure.findUnique({
-    where: { grade_term_year: { grade: student.class.grade, term, year } },
+    where: { schoolId_grade_term_year: { schoolId: student.schoolId, grade: student.class.grade, term, year } },
   });
   if (!structure) return;
 
@@ -170,9 +179,18 @@ export const exportReceipt = async (req, res) => {
       where: { id: Number(req.params.paymentId) },
       include: { student: true },
     });
-    if (!payment) return error(res, "Payment not found", 404);
+    if (!payment || payment.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Payment not found", 404);
+    }
+    if (req.user.role === "PARENT") {
+      const parent = await prisma.parent.findUnique({
+        where: { userId: Number(req.user.id) },
+        include: { students: { where: { id: payment.studentId } } },
+      });
+      if (!parent || parent.students.length === 0) return error(res, "Payment not found", 404);
+    }
 
-    const school = await prisma.schoolSettings.findFirst();
+    const school = await prisma.schoolSettings.findFirst({ where: { schoolId: req.user.schoolId } });
     const pdf = await generateReceiptPDF(payment, payment.student, school);
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename=receipt-${payment.id}.pdf`);
@@ -189,9 +207,12 @@ export const paybillCallback = async (req, res) => {
     const amount = parseFloat(body.TransAmount ?? body.amount ?? 0);
     const phone = body.MSISDN ?? body.phone;
     const billRef = body.BillRefNumber ?? body.billRefNumber;
+    if (!transId) return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
 
-    await prisma.mpesaTransaction.create({
-      data: { transId, amount, phone, billRefNumber: billRef, rawPayload: body },
+    await prisma.mpesaTransaction.upsert({
+      where: { transId },
+      update: { amount, phone, billRefNumber: billRef, rawPayload: body },
+      create: { transId, amount, phone, billRefNumber: billRef, rawPayload: body },
     });
 
     if (billRef && amount > 0) {
@@ -262,7 +283,17 @@ export const getStudentFeeStatement = async (req, res) => {
       where: { id: Number(studentId) },
       include: { class: true },
     });
-    if (!student) return error(res, "Student not found", 404);
+    if (!student || student.schoolId !== req.user.schoolId) {
+      return error(res, "Student not found", 404);
+    }
+    if (req.user.role === "STUDENT") {
+      const ownStudent = await prisma.student.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!ownStudent || ownStudent.id !== student.id) return error(res, "Student not found", 404);
+    }
+    if (req.user.role === "PARENT") {
+      const parent = await prisma.parent.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!parent || student.parentId !== parent.id) return error(res, "Student not found", 404);
+    }
 
     const where = { studentId: Number(studentId) };
     if (term) where.term = term;
@@ -277,7 +308,7 @@ export const getStudentFeeStatement = async (req, res) => {
     let feeStructure = null;
     if (term && year && student.class?.grade) {
       feeStructure = await prisma.feeStructure.findUnique({
-        where: { grade_term_year: { grade: student.class.grade, term, year: Number(year) } },
+        where: { schoolId_grade_term_year: { schoolId: student.schoolId, grade: student.class.grade, term, year: Number(year) } },
       });
     }
 
@@ -315,7 +346,7 @@ export const getFeeOverview = async (req, res) => {
     const results = await Promise.all(students.map(async (s) => {
       const feeStructure = s.class?.grade
         ? await prisma.feeStructure.findUnique({
-            where: { grade_term_year: { grade: s.class.grade, term, year: Number(year) } },
+            where: { schoolId_grade_term_year: { schoolId: s.schoolId, grade: s.class.grade, term, year: Number(year) } },
           })
         : null;
 
@@ -355,7 +386,15 @@ export const initiateMpesaPayment = async (req, res) => {
       where: { id: Number(studentId) },
       include: { class: true },
     });
-    if (!student) return error(res, "Student not found", 404);
+    if (!student || student.schoolId !== req.user.schoolId) {
+      return error(res, "Student not found", 404);
+    }
+    if (req.user.role === "PARENT") {
+      const parent = await prisma.parent.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!parent || student.parentId !== parent.id) {
+        return error(res, "Student not found", 404);
+      }
+    }
 
     // Create a PENDING payment record first
     const payment = await prisma.feePayment.create({
@@ -424,8 +463,17 @@ export const getPaymentStatus = async (req, res) => {
     const { checkoutRequestId } = req.params;
     const payment = await prisma.feePayment.findFirst({
       where: { mpesaRef: checkoutRequestId },
+      include: { student: true },
     });
-    if (!payment) return error(res, "Payment not found", 404);
+    if (!payment || payment.student?.schoolId !== req.user.schoolId) {
+      return error(res, "Payment not found", 404);
+    }
+    if (req.user.role === "PARENT") {
+      const parent = await prisma.parent.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!parent || payment.student.parentId !== parent.id) {
+        return error(res, "Payment not found", 404);
+      }
+    }
     return success(res, {
       status: payment.status,
       notes: payment.notes,
@@ -453,6 +501,7 @@ export const mpesaCallback = async (req, res) => {
     // Find the pending payment by CheckoutRequestID
     const payment = await prisma.feePayment.findFirst({
       where: { mpesaRef: checkoutRequestId },
+      include: { student: true },
     });
 
     if (!payment) return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
@@ -461,6 +510,17 @@ export const mpesaCallback = async (req, res) => {
       // Payment successful — extract M-Pesa receipt number
       const items = stk.CallbackMetadata?.Item ?? [];
       const receipt = items.find(i => i.Name === "MpesaReceiptNumber")?.Value ?? checkoutRequestId;
+      const callbackAmount = Number(items.find(i => i.Name === "Amount")?.Value ?? 0);
+      if (callbackAmount > 0 && callbackAmount !== Number(payment.amount)) {
+        await prisma.feePayment.update({
+          where: { id: payment.id },
+          data: { status: "FAILED", notes: "Callback amount does not match the initiated payment" },
+        });
+        return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
+      }
+      if (payment.status === "COMPLETED") {
+        return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
+      }
 
       const updated = await prisma.feePayment.update({
         where: { id: payment.id },

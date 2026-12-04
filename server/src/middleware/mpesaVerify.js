@@ -30,22 +30,24 @@ export const verifyMpesaSignature = (req, res, next) => {
     return res.status(403).json({ ResultCode: 1, ResultDesc: "Forbidden: missing signature" });
   }
 
-  // Safaricom sends the raw JSON body — we need it as a string.
-  // express.json() already parsed it, so we re-serialise.
-  const rawBody = JSON.stringify(req.body);
-  const expected = crypto
+  const rawBody = req.rawBody ?? JSON.stringify(req.body);
+  const expectedHex = crypto
     .createHmac("sha256", secret)
     .update(rawBody)
     .digest("hex");
+  const expectedBase64 = crypto
+    .createHmac("sha256", secret)
+    .update(rawBody)
+    .digest("base64");
 
-  // Constant-time comparison to prevent timing attacks
-  const sigBuffer      = Buffer.from(signature);
-  const expectedBuffer = Buffer.from(expected);
+  const matches = (provided, expected) => {
+    const providedBuffer = Buffer.from(String(provided), "utf8");
+    const expectedBuffer = Buffer.from(expected, "utf8");
+    return providedBuffer.length === expectedBuffer.length &&
+      crypto.timingSafeEqual(providedBuffer, expectedBuffer);
+  };
 
-  if (
-    sigBuffer.length !== expectedBuffer.length ||
-    !crypto.timingSafeEqual(sigBuffer, expectedBuffer)
-  ) {
+  if (!matches(signature, expectedHex) && !matches(signature, expectedBase64)) {
     logger.warn({ msg: "M-Pesa callback signature mismatch", ip: req.ip });
     return res.status(403).json({ ResultCode: 1, ResultDesc: "Forbidden: invalid signature" });
   }

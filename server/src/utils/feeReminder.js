@@ -23,18 +23,19 @@ export const startFeeReminderJob = () => {
         },
       });
 
-      const adminUser = await prisma.user.findFirst({ where: { role: "ADMIN" } });
-      if (!adminUser) return;
-
       const smsSettings = await getSmsSettings();
       let sent = 0;
 
       for (const student of students) {
         if (!student.class?.grade || !student.parent?.userId) continue;
+        const adminUser = await prisma.user.findFirst({
+          where: { role: "ADMIN", schoolId: student.schoolId },
+        });
+        if (!adminUser) continue;
 
         // Get fee structure for this grade/term/year
         const structure = await prisma.feeStructure.findUnique({
-          where: { grade_term_year: { grade: student.class.grade, term, year } },
+          where: { schoolId_grade_term_year: { schoolId: student.schoolId, grade: student.class.grade, term, year } },
         });
         if (!structure) continue;
 
