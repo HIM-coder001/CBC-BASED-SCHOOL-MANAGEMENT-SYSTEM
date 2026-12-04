@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import Layout from '../components/Layout'
-import { Card, Button, Alert, EmptyState, PageHeader, Badge } from '../components/ui'
+import { Card, Button, Alert, EmptyState, PageHeader } from '../components/ui'
 import { messageAPI } from '../api'
 import { useAuthStore } from '../store'
 import { MessageSquare, Reply, X, Check } from 'lucide-react'

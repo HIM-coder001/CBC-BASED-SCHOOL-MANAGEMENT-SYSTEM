@@ -435,7 +435,7 @@ export default function Exams() {
         ]}
       >
         <p className="text-sm text-gray-600">
-          Are you sure you want to delete the exam session "{sessionToDelete?.name}"? This action cannot be
+          Are you sure you want to delete the exam session &quot;{sessionToDelete?.name}&quot;? This action cannot be
           undone.
         </p>
       </Modal>

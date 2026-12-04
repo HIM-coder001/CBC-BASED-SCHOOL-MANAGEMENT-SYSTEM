@@ -38,7 +38,7 @@ export default function Parents() {
     try {
       const { data } = await studentAPI.getAll()
       setStudents(data.data?.students ?? data.data ?? [])
-    } catch {}
+    } catch { setError('Failed to load students.') }
   }
 
   const openModal = (p = null) => {
@@ -121,8 +121,6 @@ export default function Parents() {
     p.fullName?.toLowerCase().includes(search.toLowerCase()) ||
     p.email?.toLowerCase().includes(search.toLowerCase())
   )
-
-  const studentMap = Object.fromEntries(students.map(s => [s.id, s]))
 
   return (
     <Layout>

@@ -44,7 +44,7 @@ export default function ReportCards() {
       const { data } = await studentAPI.getAll()
       // backend returns { students, total } shape
       setStudents(data.data?.students ?? data.data ?? [])
-    } catch {}
+    } catch { setError('Failed to load students.') }
   }
 
   const handleGenerate = async (e) => {
@@ -228,12 +228,12 @@ export default function ReportCards() {
             />
           </div>
           <div className="space-y-1.5">
-            <label className="block text-sm font-medium text-slate-700">Teacher's Remark (optional)</label>
+            <label className="block text-sm font-medium text-slate-700">Teacher&apos;s Remark (optional)</label>
             <textarea className="input-field resize-y min-h-[70px]" placeholder="e.g. Excellent progress demonstrated across most learning areas…"
               value={form.teacherRemark} onChange={e => setForm({...form, teacherRemark: e.target.value})} />
           </div>
           <div className="space-y-1.5">
-            <label className="block text-sm font-medium text-slate-700">Principal's Remark (optional)</label>
+            <label className="block text-sm font-medium text-slate-700">Principal&apos;s Remark (optional)</label>
             <textarea className="input-field resize-y min-h-[70px]" placeholder="e.g. Promoted to the next term. Keep up the good work…"
               value={form.principalRemark} onChange={e => setForm({...form, principalRemark: e.target.value})} />
           </div>

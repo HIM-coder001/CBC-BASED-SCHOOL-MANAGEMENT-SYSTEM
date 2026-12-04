@@ -498,7 +498,7 @@ export default function Analytics() {
                 <XAxis dataKey="name" tick={{ fontSize: 12 }} />
                 <YAxis domain={[0, 100]} tickFormatter={v => `${v}%`} tick={{ fontSize: 12 }} />
                 <Tooltip 
-                  formatter={(value, name, props) => {
+                  formatter={(value, name) => {
                     if (name === 'pct') return [`${value}%`, 'Percentage']
                     return [value, 'Count']
                   }}

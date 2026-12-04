@@ -33,10 +33,10 @@ export default function Students() {
     finally { setLoading(false) }
   }
   const fetchClasses = async () => {
-    try { const { data } = await classAPI.getAll(); setClasses(data.data ?? []) } catch {}
+    try { const { data } = await classAPI.getAll(); setClasses(data.data ?? []) } catch { setError('Failed to load classes.') }
   }
   const fetchParents = async () => {
-    try { const { data } = await parentAPI.getAll(); setParents(data.data ?? []) } catch {}
+    try { const { data } = await parentAPI.getAll(); setParents(data.data ?? []) } catch { setError('Failed to load parents.') }
   }
 
   const openModal = (s = null) => {

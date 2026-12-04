@@ -37,7 +37,7 @@ export default function Teachers() {
     try {
       const { data } = await classAPI.getAll()
       setClasses(data.data ?? [])
-    } catch {}
+    } catch { setError('Failed to load classes.') }
   }
 
   const openModal = (t = null) => {

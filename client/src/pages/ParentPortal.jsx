@@ -414,7 +414,7 @@ export default function ParentPortal() {
                     {/* Heading and Statement */}
                     <div>
                       <h2 className="text-2xl font-bold text-slate-900 mb-1">Fee Payment</h2>
-                      <p className="text-slate-500">Manage your child's school fee payments and view payment history</p>
+                      <p className="text-slate-500">Manage your child&apos;s school fee payments and view payment history</p>
                     </div>
 
                     {/* Student Details Card */}

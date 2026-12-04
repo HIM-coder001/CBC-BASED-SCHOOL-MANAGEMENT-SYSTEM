@@ -78,7 +78,7 @@ function Combobox({ label, required, value, onChange, options = [], placeholder 
         {open && (
           <div className="absolute z-50 mt-1 w-full bg-white border border-surface-200 rounded-xl shadow-modal overflow-hidden">
             {filtered.length === 0 ? (
-              <p className="px-4 py-3 text-sm text-slate-400">No results for "{query}"</p>
+              <p className="px-4 py-3 text-sm text-slate-400">No results for &quot;{query}&quot;</p>
             ) : (
               <ul className="max-h-52 overflow-y-auto py-1">
                 {filtered.map(opt => (
