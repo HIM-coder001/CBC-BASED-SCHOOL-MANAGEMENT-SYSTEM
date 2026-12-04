@@ -22,7 +22,7 @@ export const validate = (schema) => (req, res, next) => {
 // ── Reusable field definitions ────────────────────────────────────────────
 
 const email    = z.string().email("Invalid email format").toLowerCase().trim();
-const password = z.string().min(6, "Password must be at least 6 characters").trim();
+const password = z.string().min(10, "Password must be at least 10 characters").trim();
 const phone    = z.string().min(7, "Invalid phone number").trim();
 const role     = z.enum(["ADMIN", "TEACHER", "STUDENT", "PARENT"], {
   errorMap: () => ({ message: "Role must be ADMIN, TEACHER, STUDENT, or PARENT" }),
@@ -37,6 +37,23 @@ export const schemas = {
   login: z.object({
     email,
     password: z.string().min(1, "Password is required"),
+  }),
+
+  registerSchool: z.object({
+    schoolName: z.string().min(2, "School name is required").trim(),
+    subdomain: z.string()
+      .min(2, "School subdomain is required")
+      .max(63)
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Subdomain must contain lowercase letters, numbers, or hyphens")
+      .transform((value) => value.toLowerCase()),
+    county: z.string().min(2, "County is required").trim(),
+    schoolPhone: phone.optional(),
+    schoolEmail: email.optional(),
+    fullName: z.string().min(2, "Full name is required").trim(),
+    email,
+    password,
+  }).refine((value) => value.schoolEmail !== value.email, {
+    message: "School email and administrator email must be different",
   }),
 
   forgotPassword: z.object({ email }),

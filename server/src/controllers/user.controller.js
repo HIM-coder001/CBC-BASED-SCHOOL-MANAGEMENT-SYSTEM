@@ -6,11 +6,14 @@ export const createUser = async (req, res) => {
   try {
     const schoolId = req.user.schoolId;
     const { fullName, email, password, role } = req.body;
+    if (typeof password !== "string" || password.trim().length < 10) {
+      return error(res, "Password must be at least 10 characters", 400);
+    }
 
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) return error(res, "Email already exists", 400);
 
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const hashedPassword = await bcrypt.hash(password.trim(), 12);
     const user = await prisma.user.create({
       data: { fullName, email, password: hashedPassword, role, schoolId },
       select: { id: true, fullName: true, email: true, role: true, createdAt: true },
@@ -58,7 +61,12 @@ export const updateUser = async (req, res) => {
     if (fullName) updateData.fullName = fullName;
     if (email)    updateData.email    = email;
     if (role)     updateData.role     = role;
-    if (password) updateData.password = await bcrypt.hash(password, 10);
+    if (password) {
+      if (typeof password !== "string" || password.trim().length < 10) {
+        return error(res, "Password must be at least 10 characters", 400);
+      }
+      updateData.password = await bcrypt.hash(password.trim(), 12);
+    }
 
     const updated = await prisma.user.update({
       where: { id: Number(id) },
