@@ -21,6 +21,7 @@ export default function Students() {
   const [modalError, setModalError] = useState('')
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [gradeFilter, setGradeFilter] = useState('')
   const [page, setPage] = useState(1)
   const [form, setForm] = useState(EMPTY_FORM)
   const [selectedIds, setSelectedIds] = useState([])
@@ -42,6 +43,7 @@ export default function Students() {
       setLoading(true)
       const params = { page, limit: PAGE_SIZE }
       if (debouncedSearch) params.search = debouncedSearch
+      if (gradeFilter) params.grade = gradeFilter
       const { data } = await studentAPI.getAll(params)
       const response = data.data ?? {}
       const records = response.students ?? (Array.isArray(response) ? response : [])
@@ -54,7 +56,7 @@ export default function Students() {
     }
     catch { setError('Failed to load students.') }
     finally { setLoading(false) }
-  }, [page, debouncedSearch])
+  }, [page, debouncedSearch, gradeFilter])
 
   useEffect(() => { fetchStudents() }, [fetchStudents])
 
@@ -121,6 +123,8 @@ export default function Students() {
 
   const classMap  = Object.fromEntries(classes.map(c => [c.id, c]))
   const parentMap = Object.fromEntries(parents.map(p => [p.id, p]))
+  const gradeOptions = [...new Set(classes.map(item => String(item.grade ?? '').trim()).filter(Boolean))]
+    .sort((gradeA, gradeB) => gradeA.localeCompare(gradeB, undefined, { numeric: true, sensitivity: 'base' }))
   const groupedStudents = filtered.reduce((groups, student) => {
     const grade = classMap[student.classId]?.grade ?? student.class?.grade
     const key = grade == null || String(grade).trim() === '' ? 'unassigned' : String(grade).trim()
@@ -139,7 +143,7 @@ export default function Students() {
       <div className="space-y-6">
         <PageHeader
           title="Students"
-          subtitle={`${pagination.total} ${search.trim() ? 'matching students' : 'enrolled'}`}
+          subtitle={`${pagination.total} ${search.trim() || gradeFilter ? 'matching students' : 'enrolled'}`}
           actions={(
             <div className="flex items-center gap-2">
               {selectedIds.length > 0 && (
@@ -155,8 +159,7 @@ export default function Students() {
         {error && <Alert type="error" onClose={() => setError('')}>{error}</Alert>}
 
         <Card>
-          {/* Search */}
-          <div className="flex items-center gap-3 mb-5">
+          <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end">
             <div className="relative flex-1 max-w-xs">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
@@ -166,10 +169,33 @@ export default function Students() {
                 onChange={e => setSearch(e.target.value)}
               />
             </div>
+            <div className="w-full sm:max-w-xs">
+              <Select
+                label="Filter by grade"
+                value={gradeFilter}
+                onChange={event => {
+                  setGradeFilter(event.target.value)
+                  setPage(1)
+                }}
+                options={[
+                  ...gradeOptions.map(grade => ({
+                    value: grade,
+                    label: /^grade\b/i.test(grade) ? grade : `Grade ${grade}`,
+                  })),
+                  { value: 'unassigned', label: 'Unassigned' },
+                ]}
+                placeholder="All grades"
+              />
+            </div>
           </div>
 
           {loading ? <SkeletonTable rows={6} cols={5} /> : filtered.length === 0 ? (
-            <EmptyState icon={Users} title="No students found" description={search ? 'Try a different search term.' : 'Add your first student to get started.'} action={!search && <Button onClick={() => openModal()}><Plus className="w-4 h-4" />Add Student</Button>} />
+            <EmptyState
+              icon={Users}
+              title="No students found"
+              description={search.trim() || gradeFilter ? 'Try changing your search or grade filter.' : 'Add your first student to get started.'}
+              action={!search.trim() && !gradeFilter && <Button onClick={() => openModal()}><Plus className="w-4 h-4" />Add Student</Button>}
+            />
           ) : (
             <div className="table-wrapper">
               <table className="data-table">
@@ -190,7 +216,7 @@ export default function Students() {
                       <tr className="bg-surface-50">
                         <td colSpan={7} className="font-semibold text-slate-700">
                           {grade === 'unassigned' ? 'Unassigned grade' : /^grade\b/i.test(grade) ? grade : `Grade ${grade}`}
-                          <span className="ml-2 text-xs font-normal text-slate-500">{gradeStudents.length} students</span>
+                          <span className="ml-2 text-xs font-normal text-slate-500">{gradeStudents.length} students on this page</span>
                         </td>
                       </tr>
                       {gradeStudents.map(s => (
