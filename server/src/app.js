@@ -32,7 +32,6 @@ import examRoutes           from "./routes/exam.routes.js";
 import nemisRoutes          from "./routes/nemis.routes.js";
 import schoolRoutes         from "./routes/school.routes.js";
 import logger               from "./utils/logger.js";
-import { sanitizeBody }     from "./middleware/sanitize.middleware.js";
 import { apiLimiter, loginLimiter } from "./middleware/rateLimit.middleware.js";
 import errorHandler         from "./middleware/errorHandler.middleware.js";
 import notFoundHandler      from "./middleware/notFound.middleware.js";
@@ -55,7 +54,7 @@ app.use(cors({
   credentials: true,
 }));
 
-// Body parsing + sanitization
+// Body parsing
 app.use(express.json({
   limit: "1mb",
   verify: (req, _res, buf) => {
@@ -65,7 +64,6 @@ app.use(express.json({
   },
 }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
-app.use(sanitizeBody);
 
 // Request logging
 app.use((req, _res, next) => {

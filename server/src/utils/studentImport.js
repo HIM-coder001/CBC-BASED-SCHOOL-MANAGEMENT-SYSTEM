@@ -57,3 +57,31 @@ export const normalizeImportedGender = (value) => {
   };
   return genders[normalized] ?? null;
 };
+
+export const parseImportedDate = (value) => {
+  let date;
+  if (value instanceof Date) {
+    date = new Date(value.getTime());
+  } else if (typeof value === "number" && Number.isFinite(value)) {
+    date = new Date(Date.UTC(1899, 11, 30) + value * 24 * 60 * 60 * 1000);
+  } else if (typeof value === "string" && value.trim()) {
+    const text = value.trim();
+    date = new Date(text);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text) &&
+        (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text)) {
+      return null;
+    }
+  } else {
+    return null;
+  }
+
+  if (Number.isNaN(date.getTime())) return null;
+  const age = (Date.now() - date.getTime()) / (1000 * 60 * 60 * 24 * 365.25);
+  return age >= 3 && age <= 25 ? date : null;
+};
+
+export const getImportRowError = (err) => {
+  if (err?.code === "P2002") return "A record with this unique value already exists.";
+  if (err?.code === "P2003") return "A referenced record is invalid.";
+  return "Could not import this row. Check the values and try again.";
+};

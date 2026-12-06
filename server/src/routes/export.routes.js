@@ -9,6 +9,7 @@ import {
 } from "../controllers/export.controller.js";
 import { protect } from "../middleware/auth.middleware.js";
 import { authorize } from "../middleware/role.middleware.js";
+import { validateParams, validateQuery, schemas } from "../middleware/validate.js";
 
 const router = express.Router();
 
@@ -17,6 +18,7 @@ router.get(
   "/grades/json",
   protect,
   authorize("ADMIN", "TEACHER", "PARENT"),
+  validateQuery(schemas.exportQuery),
   exportGradesToJSONController
 );
 
@@ -25,6 +27,7 @@ router.get(
   "/grades/csv",
   protect,
   authorize("ADMIN", "TEACHER", "PARENT"),
+  validateQuery(schemas.exportQuery),
   exportGradesToCSVController
 );
 
@@ -33,6 +36,7 @@ router.get(
   "/grades/excel",
   protect,
   authorize("ADMIN", "TEACHER", "PARENT"),
+  validateQuery(schemas.exportQuery),
   exportGradesToExcelController
 );
 
@@ -40,6 +44,7 @@ router.get(
 router.get(
   "/report-card/:reportCardId/pdf",
   protect,
+  validateParams(schemas.reportCardIdParams),
   exportReportCardToPDFController
 );
 
@@ -48,6 +53,7 @@ router.get(
   "/competency-report/excel",
   protect,
   authorize("ADMIN", "TEACHER", "PARENT"),
+  validateQuery(schemas.exportQuery),
   exportCompetencyReportController
 );
 
@@ -56,6 +62,7 @@ router.get(
   "/report-cards/excel",
   protect,
   authorize("ADMIN", "TEACHER"),
+  validateQuery(schemas.exportQuery),
   exportAllReportCardsController
 );
 

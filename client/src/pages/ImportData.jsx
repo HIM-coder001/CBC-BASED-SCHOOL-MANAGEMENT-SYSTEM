@@ -68,9 +68,9 @@ export default function ImportData() {
             )}
             <label className="flex items-center gap-2 cursor-pointer text-brand-600 text-sm">
               <Upload className="w-4 h-4" />
-              <input type="file" accept=".xlsx,.xls" className="hidden" disabled={loadingType !== null}
+              <input type="file" accept=".xlsx" className="hidden" disabled={loadingType !== null}
                 onChange={e => importFile(type, e.target.files[0])} />
-              {loadingType === type ? 'Importing…' : 'Choose Excel file'}
+              {loadingType === type ? 'Importing…' : 'Choose .xlsx file'}
             </label>
           </Card>
         ))}

@@ -3,6 +3,8 @@ import path from "path";
 import { existsSync, mkdirSync } from "fs";
 import crypto from "crypto";
 
+const invalidFileType = () => Object.assign(new Error("File type not allowed."), { status: 400 });
+
 const uploadDir = "uploads";
 if (!existsSync(uploadDir)) mkdirSync(uploadDir, { recursive: true });
 
@@ -31,7 +33,7 @@ export const upload = multer({
     if (allowed.test(file.originalname) && allowedMime.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error("File type not allowed"));
+      cb(invalidFileType());
     }
   },
 });
@@ -39,4 +41,11 @@ export const upload = multer({
 export const uploadExcel = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (/\.xlsx$/i.test(file.originalname)) {
+      cb(null, true);
+    } else {
+      cb(invalidFileType());
+    }
+  },
 });

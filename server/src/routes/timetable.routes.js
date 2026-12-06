@@ -19,6 +19,7 @@ import {
 } from "../controllers/timetable.controller.js";
 import { protect } from "../middleware/auth.middleware.js";
 import { authorize } from "../middleware/role.middleware.js";
+import { validate, validateParams, validateQuery, schemas } from "../middleware/validate.js";
 import {
   getTimetableVersions,
   getTimetableVersion,
@@ -40,35 +41,35 @@ import {
 const router = express.Router();
 
 router.get("/subjects", protect, getSubjects);
-router.post("/subjects", protect, authorize("ADMIN"), createSubject);
-router.get("/settings", protect, authorize("ADMIN"), getTimetableSettings);
-router.put("/settings", protect, authorize("ADMIN"), saveTimetableSettings);
-router.put("/settings/:settingsId/requirements", protect, authorize("ADMIN"), saveRequirements);
-router.put("/settings/:settingsId/availability", protect, authorize("ADMIN"), saveTeacherAvailability);
-router.put("/settings/:settingsId/teacher-rules", protect, authorize("ADMIN"), saveTeacherRules);
-router.put("/teachers/:teacherId/subjects", protect, authorize("ADMIN"), saveTeacherSubjects);
-router.get("/teachers/:teacherId/subjects", protect, authorize("ADMIN"), getTeacherSubjects);
+router.post("/subjects", protect, authorize("ADMIN"), validate(schemas.createTimetableSubject), createSubject);
+router.get("/settings", protect, authorize("ADMIN"), validateQuery(schemas.timetableSettingsQuery), getTimetableSettings);
+router.put("/settings", protect, authorize("ADMIN"), validate(schemas.saveTimetableSettings), saveTimetableSettings);
+router.put("/settings/:settingsId/requirements", protect, authorize("ADMIN"), validate(schemas.saveTimetableRequirements), validateParams(schemas.settingsIdParams), saveRequirements);
+router.put("/settings/:settingsId/availability", protect, authorize("ADMIN"), validate(schemas.saveTeacherAvailability), validateParams(schemas.settingsIdParams), saveTeacherAvailability);
+router.put("/settings/:settingsId/teacher-rules", protect, authorize("ADMIN"), validate(schemas.saveTeacherRules), validateParams(schemas.settingsIdParams), saveTeacherRules);
+router.put("/teachers/:teacherId/subjects", protect, authorize("ADMIN"), validate(schemas.saveTeacherSubjects), validateParams(schemas.teacherIdParams), saveTeacherSubjects);
+router.get("/teachers/:teacherId/subjects", protect, authorize("ADMIN"), validateParams(schemas.teacherIdParams), getTeacherSubjects);
 router.get("/rooms", protect, authorize("ADMIN"), getRooms);
-router.post("/rooms", protect, authorize("ADMIN"), createRoom);
-router.post("/generate", protect, authorize("ADMIN"), createGenerationJob);
-router.get("/jobs/:jobId", protect, authorize("ADMIN"), getGenerationJob);
-router.get("/versions/compare", protect, authorize("ADMIN"), compareTimetableVersions);
-router.get("/versions", protect, authorize("ADMIN", "TEACHER", "STUDENT"), getTimetableVersions);
-router.get("/versions/:versionId/export.csv", protect, authorize("ADMIN", "TEACHER", "STUDENT"), exportTimetableVersion);
-router.get("/versions/:versionId", protect, authorize("ADMIN", "TEACHER", "STUDENT"), getTimetableVersion);
-router.put("/versions/:versionId/publish", protect, authorize("ADMIN"), publishTimetableVersion);
-router.put("/versions/:versionId/unpublish", protect, authorize("ADMIN"), unpublishTimetableVersion);
-router.put("/versions/:versionId/archive", protect, authorize("ADMIN"), archiveTimetableVersion);
-router.put("/versions/:versionId/entries/:entryId", protect, authorize("ADMIN"), updateTimetableEntry);
+router.post("/rooms", protect, authorize("ADMIN"), validate(schemas.createRoom), createRoom);
+router.post("/generate", protect, authorize("ADMIN"), validate(schemas.createGenerationJob), createGenerationJob);
+router.get("/jobs/:jobId", protect, authorize("ADMIN"), validateParams(schemas.jobIdParams), getGenerationJob);
+router.get("/versions/compare", protect, authorize("ADMIN"), validateQuery(schemas.compareTimetableVersions), compareTimetableVersions);
+router.get("/versions", protect, authorize("ADMIN", "TEACHER", "STUDENT"), validateQuery(schemas.timetableVersionsQuery), getTimetableVersions);
+router.get("/versions/:versionId/export.csv", protect, authorize("ADMIN", "TEACHER", "STUDENT"), validateParams(schemas.versionIdParams), exportTimetableVersion);
+router.get("/versions/:versionId", protect, authorize("ADMIN", "TEACHER", "STUDENT"), validateParams(schemas.versionIdParams), getTimetableVersion);
+router.put("/versions/:versionId/publish", protect, authorize("ADMIN"), validateParams(schemas.versionIdParams), publishTimetableVersion);
+router.put("/versions/:versionId/unpublish", protect, authorize("ADMIN"), validateParams(schemas.versionIdParams), unpublishTimetableVersion);
+router.put("/versions/:versionId/archive", protect, authorize("ADMIN"), validateParams(schemas.versionIdParams), archiveTimetableVersion);
+router.put("/versions/:versionId/entries/:entryId", protect, authorize("ADMIN"), validate(schemas.updateTimetableEntry), validateParams(schemas.entryIdParams), updateTimetableEntry);
 router.get("/templates", protect, authorize("ADMIN"), getTimetableTemplates);
-router.post("/templates", protect, authorize("ADMIN"), createTimetableTemplate);
-router.post("/templates/:templateId/apply", protect, authorize("ADMIN"), applyTimetableTemplate);
-router.delete("/templates/:templateId", protect, authorize("ADMIN"), deleteTimetableTemplate);
-router.get("/substitutions", protect, authorize("ADMIN", "TEACHER", "STUDENT"), getSubstitutions);
-router.post("/substitutions", protect, authorize("ADMIN"), createSubstitution);
-router.put("/substitutions/:substitutionId/cancel", protect, authorize("ADMIN"), cancelSubstitution);
-router.get("/", protect, authorize("ADMIN", "TEACHER", "STUDENT"), getTimetable);
-router.post("/", protect, authorize("ADMIN"), createSlot);
-router.delete("/:id", protect, authorize("ADMIN"), deleteSlot);
+router.post("/templates", protect, authorize("ADMIN"), validate(schemas.createTimetableTemplate), createTimetableTemplate);
+router.post("/templates/:templateId/apply", protect, authorize("ADMIN"), validate(schemas.applyTimetableTemplate), validateParams(schemas.templateIdParams), applyTimetableTemplate);
+router.delete("/templates/:templateId", protect, authorize("ADMIN"), validateParams(schemas.templateIdParams), deleteTimetableTemplate);
+router.get("/substitutions", protect, authorize("ADMIN", "TEACHER", "STUDENT"), validateQuery(schemas.substitutionsQuery), getSubstitutions);
+router.post("/substitutions", protect, authorize("ADMIN"), validate(schemas.createSubstitution), createSubstitution);
+router.put("/substitutions/:substitutionId/cancel", protect, authorize("ADMIN"), validateParams(schemas.substitutionIdParams), cancelSubstitution);
+router.get("/", protect, authorize("ADMIN", "TEACHER", "STUDENT"), validateQuery(schemas.timetableQuery), getTimetable);
+router.post("/", protect, authorize("ADMIN"), validate(schemas.createTimetableSlot), createSlot);
+router.delete("/:id", protect, authorize("ADMIN"), validateParams(schemas.idParams), deleteSlot);
 
 export default router;

@@ -2,6 +2,7 @@ import express from "express";
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
 import { protect } from "../middleware/auth.middleware.js";
+import { validate, validateParams, schemas } from "../middleware/validate.js";
 
 const router = express.Router();
 
@@ -33,7 +34,7 @@ router.get("/inbox", protect, async (req, res) => {
 });
 
 // PUT /api/messages/:id/read — mark a message as read
-router.put("/:id/read", protect, async (req, res) => {
+router.put("/:id/read", protect, validateParams(schemas.messageIdParams), async (req, res) => {
   try {
     const msg = await prisma.message.findUnique({
       where: { id: Number(req.params.id) },
@@ -66,7 +67,7 @@ router.put("/:id/read", protect, async (req, res) => {
 });
 
 // POST /api/messages/reply — teacher replies to a parent
-router.post("/reply", protect, async (req, res) => {
+router.post("/reply", protect, validate(schemas.replyMessage), async (req, res) => {
   try {
     const { recipientId, subject, content } = req.body;
     if (!recipientId || !subject || !content) {

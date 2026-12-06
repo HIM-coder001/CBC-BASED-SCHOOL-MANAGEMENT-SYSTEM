@@ -608,9 +608,13 @@ All error responses follow this format:
 ```json
 {
   "success": false,
-  "message": "Error description"
+  "message": "body.email: Invalid email format",
+  "errors": [
+    { "field": "body.email", "message": "Invalid email format" }
+  ]
 }
 ```
+`errors` is included for request validation failures and lists the invalid body, path, or query fields. `message` remains available for clients that only display a general error.
 
 ### Common HTTP Status Codes
 - `200`: Success
@@ -638,17 +642,21 @@ In production, unexpected server errors return the generic message `Internal ser
 
 ## Validation Rules
 
+Write endpoints validate request bodies, and routes with user-supplied path or query values validate those inputs as well. Invalid input returns HTTP 400 with field-specific errors. Pagination rejects malformed or non-positive `page` and `limit` values; limits above the endpoint maximum are capped.
+
 ### Email Format
 - Must contain @ and a domain (e.g., user@example.com)
 
 ### Password
-- Minimum 6 characters
+- Minimum 10 characters. Password whitespace is preserved.
 
 ### Phone Number
-- Standard international format
+- At least 7 characters
 
 ### Student Age
 - Must be between 3 and 25 years old
+- Spreadsheet imports require a valid date of birth and gender; missing values are reported per row rather than guessed.
+- Spreadsheet imports accept `.xlsx` workbooks up to 5 MB and require the importing admin to belong to a school.
 
 ### Gender
 - Valid values: MALE, FEMALE, OTHER

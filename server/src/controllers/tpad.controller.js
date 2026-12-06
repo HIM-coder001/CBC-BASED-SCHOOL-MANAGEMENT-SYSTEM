@@ -28,7 +28,11 @@ export const getSubmissions = async (req, res) => {
 
 export const upsertSubmission = async (req, res) => {
   try {
-    const { teacherId, term, year, data, status } = req.body;
+    const { teacherId, term, year, data, overallRating, comments, status } = req.body;
+    const submissionData = data ?? {
+      ...(overallRating !== undefined && { overallRating }),
+      ...(comments !== undefined && { comments }),
+    };
     let tid = teacherId ? Number(teacherId) : null;
     if (req.user.role === "TEACHER") {
       const teacher = await prisma.teacher.findUnique({ where: { userId: req.user.id } });
@@ -43,8 +47,8 @@ export const upsertSubmission = async (req, res) => {
 
     const sub = await prisma.tpadSubmission.upsert({
       where: { teacherId_term_year: { teacherId: tid, term, year: Number(year) } },
-      update: { data: data ?? {}, status: status ?? "DRAFT" },
-      create: { teacherId: tid, term, year: Number(year), data: data ?? {}, status: status ?? "DRAFT" },
+      update: { data: submissionData, status: status ?? "DRAFT" },
+      create: { teacherId: tid, term, year: Number(year), data: submissionData, status: status ?? "DRAFT" },
       include: { teacher: true },
     });
     return success(res, sub, "TPAD submission saved");

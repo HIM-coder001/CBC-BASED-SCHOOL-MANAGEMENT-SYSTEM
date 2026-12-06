@@ -4,31 +4,86 @@ import { z } from "zod";
  * Express middleware factory.
  * Usage: router.post("/", validate(schemas.createStudent), controller)
  *
- * On failure returns 400 with the first validation message.
+ * On failure returns 400 with field-specific validation errors.
  * On success, the parsed (coerced + stripped) body replaces req.body.
  */
-export const validate = (schema) => (req, res, next) => {
-  const result = schema.safeParse(req.body);
-  if (!result.success) {
-    // Zod uses .issues (not .errors) on the ZodError object
-    const issues = result.error?.issues ?? result.error?.errors ?? [];
-    const message = issues[0]?.message ?? "Validation error";
-    return res.status(400).json({ success: false, message });
+export const sendValidationError = (res, errors) => {
+  const shownErrors = errors.slice(0, 20);
+  const message = shownErrors
+    .map(({ field, message: issueMessage }) => `${field}: ${issueMessage}`)
+    .join("; ");
+  const remaining = errors.length - shownErrors.length;
+  return res.status(400).json({
+    success: false,
+    message: remaining ? `${message}; and ${remaining} more validation error(s)` : message,
+    errors: shownErrors,
+  });
+};
+
+export const validateRequest = ({ body, params, query } = {}) => (req, res, next) => {
+  const parsed = {};
+  const errors = [];
+
+  for (const [source, schema] of Object.entries({ body, params, query })) {
+    if (!schema) continue;
+    const result = schema.safeParse(req[source]);
+    if (result.success) {
+      parsed[source] = result.data;
+      continue;
+    }
+
+    for (const issue of result.error.issues) {
+      const field = [source, ...issue.path].join(".");
+      errors.push({ field, message: issue.message });
+    }
   }
-  req.body = result.data;
+
+  if (errors.length) {
+    return sendValidationError(res, errors);
+  }
+
+  if (parsed.body) req.body = parsed.body;
+  req.validated = { ...(req.validated ?? {}), ...parsed };
   next();
 };
+
+export const validate = (schema) => validateRequest({ body: schema });
+export const validateParams = (schema) => validateRequest({ params: schema });
+export const validateQuery = (schema) => validateRequest({ query: schema });
 
 // ── Reusable field definitions ────────────────────────────────────────────
 
 const email    = z.string().email("Invalid email format").toLowerCase().trim();
-const password = z.string().min(10, "Password must be at least 10 characters").trim();
+const password = z.string().min(10, "Password must be at least 10 characters");
 const phone    = z.string().min(7, "Invalid phone number").trim();
 const role     = z.enum(["ADMIN", "TEACHER", "STUDENT", "PARENT"], {
   errorMap: () => ({ message: "Role must be ADMIN, TEACHER, STUDENT, or PARENT" }),
 });
 const positiveInt = z.coerce.number().int().positive();
-const optPositiveInt = z.coerce.number().int().positive().optional();
+const optPositiveInt = z.preprocess(
+  (value) => value === "" || value == null ? undefined : value,
+  z.coerce.number().int().positive().optional(),
+);
+const yearNumber = z.coerce.number().int().min(2000).max(2100);
+const optionalYear = z.preprocess(
+  (value) => value === "" || value == null ? undefined : value,
+  yearNumber.optional(),
+);
+const nonEmptyUpdate = (schema) => schema.refine(
+  (value) => Object.keys(value).length > 0,
+  { message: "Provide at least one field to update" },
+);
+const idParams = (name = "id") => z.object({ [name]: positiveInt });
+const optionalText = (max = 2000) => z.string().trim().max(max).optional();
+const studentDob = z.coerce.date({ errorMap: () => ({ message: "Invalid date of birth" }) })
+  .refine((date) => {
+    const age = (Date.now() - date.getTime()) / (1000 * 60 * 60 * 24 * 365.25);
+    return age >= 3 && age <= 25;
+  }, "Student age must be between 3 and 25 years");
+const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}, "Date must be a real calendar date in YYYY-MM-DD format");
 
 // ── Auth ──────────────────────────────────────────────────────────────────
 
@@ -88,30 +143,29 @@ export const schemas = {
   // ── Students ─────────────────────────────────────────────────────────────
 
   createStudent: z.object({
-    admissionNo: z.string().min(1, "Admission number is required").trim(),
-    fullName:    z.string().min(2, "Full name is required").trim(),
+    admissionNo: z.string().min(1, "Admission number is required").max(100).trim(),
+    fullName:    z.string().min(2, "Full name is required").max(191).trim(),
     gender:      z.enum(["MALE", "FEMALE", "OTHER"], {
                    errorMap: () => ({ message: "Gender must be MALE, FEMALE, or OTHER" }),
                  }),
-    dob:         z.coerce.date({ errorMap: () => ({ message: "Invalid date of birth" }) })
-                   .refine((d) => {
-                     const age = (Date.now() - d.getTime()) / (1000 * 60 * 60 * 24 * 365.25);
-                     return age >= 3 && age <= 25;
-                   }, "Student age must be between 3 and 25 years"),
+    dob:         studentDob,
     classId:     optPositiveInt,
     parentId:    optPositiveInt,
     userId:      optPositiveInt,
     nemisUpi:    z.string().trim().optional(),
   }),
 
-  updateStudent: z.object({
-    admissionNo: z.string().min(1).trim().optional(),
-    fullName:    z.string().min(2).trim().optional(),
+  updateStudent: nonEmptyUpdate(z.object({
+    admissionNo: z.string().min(1).max(100).trim().optional(),
+    fullName:    z.string().min(2).max(191).trim().optional(),
     gender:      z.enum(["MALE", "FEMALE", "OTHER"]).optional(),
-    dob:         z.coerce.date().optional(),
+    dob:         studentDob.optional(),
     classId:     z.coerce.number().int().positive().nullable().optional(),
     parentId:    z.coerce.number().int().positive().nullable().optional(),
     nemisUpi:    z.string().trim().optional(),
+  })),
+  bulkDeleteStudents: z.object({
+    ids: z.array(z.number().int().min(1).max(Number.MAX_SAFE_INTEGER)).min(1).max(500),
   }),
 
   // ── Teachers ─────────────────────────────────────────────────────────────
@@ -127,7 +181,7 @@ export const schemas = {
     nemisUpi:z.string().trim().optional(),
   }),
 
-  updateTeacher: z.object({
+  updateTeacher: nonEmptyUpdate(z.object({
     tscNo:   z.string().min(1).trim().optional(),
     fullName:z.string().min(2).trim().optional(),
     email:   email.optional(),
@@ -135,7 +189,7 @@ export const schemas = {
     subject: z.string().min(1).trim().optional(),
     classId: z.coerce.number().int().positive().nullable().optional(),
     nemisUpi:z.string().trim().optional(),
-  }),
+  })),
 
   // ── Classes ───────────────────────────────────────────────────────────────
 
@@ -145,11 +199,11 @@ export const schemas = {
     stream: z.string().trim().optional(),
   }),
 
-  updateClass: z.object({
+  updateClass: nonEmptyUpdate(z.object({
     name:   z.string().min(1).trim().optional(),
     grade:  z.string().min(1).trim().optional(),
     stream: z.string().trim().optional(),
-  }),
+  })),
 
   // ── Parents ───────────────────────────────────────────────────────────────
 
@@ -161,12 +215,12 @@ export const schemas = {
     userId:     positiveInt,
   }),
 
-  updateParent: z.object({
+  updateParent: nonEmptyUpdate(z.object({
     fullName:   z.string().min(2).trim().optional(),
     email:      email.optional(),
     phone:      phone.optional(),
     occupation: z.string().trim().optional(),
-  }),
+  })),
 
   // ── Attendance ────────────────────────────────────────────────────────────
 
@@ -181,10 +235,10 @@ export const schemas = {
     remarks:   z.string().trim().optional(),
   }),
 
-  updateAttendance: z.object({
+  updateAttendance: nonEmptyUpdate(z.object({
     status:  z.enum(["PRESENT", "ABSENT", "LATE", "EXCUSED"]).optional(),
     remarks: z.string().trim().optional(),
-  }),
+  })),
 
   // ── Assignments ───────────────────────────────────────────────────────────
 
@@ -270,7 +324,7 @@ export const schemas = {
   createLearnerProfile: z.object({
     studentId: positiveInt,
     term:      z.string().min(1, "Term is required").trim(),
-    year:      z.string().min(4, "Year is required").trim(),
+    year:      z.string().regex(/^\d{4}$/, "Year must be a four-digit year").trim(),
     category:  z.enum(
                  ["COMMUNICATION","CRITICAL_THINKING","CREATIVITY","CITIZENSHIP","DIGITAL_LITERACY","SELF_MANAGEMENT"],
                  { errorMap: () => ({ message: "Invalid profile category" }) }
@@ -286,7 +340,7 @@ export const schemas = {
   generateReportCard: z.object({
     studentId:        positiveInt,
     term:             z.string().min(1, "Term is required").trim(),
-    year:             z.string().min(4, "Year is required").trim(),
+    year:             z.string().regex(/^\d{4}$/, "Year must be a four-digit year").trim(),
     teacherRemark:    z.string().trim().optional(),
     principalRemark:  z.string().trim().optional(),
     strengths:        z.string().trim().optional(),
@@ -299,5 +353,425 @@ export const schemas = {
     teacherId: positiveInt,
     subject:   z.string().min(1, "Subject is required").trim(),
     content:   z.string().min(1, "Content is required"),
+  }),
+
+  createAcademicYear: z.object({
+    year: yearNumber,
+    isCurrent: z.boolean().optional(),
+  }),
+
+  createTerm: z.object({
+    name: z.string().trim().min(1).max(100),
+    startDate: z.coerce.date(),
+    endDate: z.coerce.date(),
+    academicYearId: positiveInt,
+    isLocked: z.boolean().optional(),
+  }).refine((value) => value.endDate >= value.startDate, {
+    message: "End date must be on or after the start date",
+    path: ["endDate"],
+  }),
+
+  updateAssessment: nonEmptyUpdate(z.object({
+    score: z.enum(["EE", "ME", "AE", "BE"]).optional(),
+    assessmentType: z.enum(["FORMATIVE", "SUMMATIVE", "PRACTICAL", "PROJECT"]).optional(),
+  })),
+
+  updateAssignment: nonEmptyUpdate(z.object({
+    title: z.string().trim().min(1).max(200).optional(),
+    description: z.string().min(1).max(20000).optional(),
+    dueDate: z.coerce.date().refine((date) => date > new Date(), "Due date must be in the future").optional(),
+    term: z.string().trim().min(1).max(50).optional(),
+  })),
+
+  submitAssignment: z.object({
+    submission: optionalText(20000),
+    submissionUrl: z.string().url().max(2048).optional(),
+  }),
+
+  gradeAssignment: z.object({
+    grade: optionalText(20),
+    feedback: optionalText(10000),
+  }).refine((value) => value.grade !== undefined || value.feedback !== undefined, {
+    message: "Provide a grade or feedback",
+  }),
+
+  createDisciplineRecord: z.object({
+    studentId: positiveInt,
+    incident: z.string().trim().min(1).max(20000),
+    action: optionalText(10000),
+    severity: z.string().trim().min(1).max(50).optional(),
+    date: z.coerce.date().optional(),
+  }),
+
+  createSchoolEvent: z.object({
+    title: z.string().trim().min(1).max(200),
+    description: optionalText(20000),
+    startDate: z.coerce.date(),
+    endDate: z.coerce.date().optional(),
+    location: optionalText(500),
+  }).refine((value) => !value.endDate || value.endDate >= value.startDate, {
+    message: "End date must be on or after the start date",
+    path: ["endDate"],
+  }),
+
+  createExamSession: z.object({
+    name: z.string().trim().min(1).max(200),
+    type: z.enum(["MOCK", "KCSE", "INTERNAL"]).optional(),
+    year: yearNumber,
+    term: z.union([z.null(), optionalText(50)]).optional(),
+    subjects: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
+  }),
+
+  recordExamResult: z.object({
+    studentId: positiveInt,
+    examSubjectId: positiveInt,
+    examSessionId: positiveInt,
+    score: z.coerce.number().finite().min(0).max(100),
+  }),
+
+  createBook: z.object({
+    title: z.string().trim().min(1).max(300),
+    author: optionalText(200),
+    isbn: optionalText(50),
+    copies: z.coerce.number().int().min(1).max(100000).optional(),
+  }),
+
+  createBookLoan: z.object({
+    bookId: positiveInt,
+    studentId: positiveInt,
+    dueDate: z.coerce.date(),
+  }),
+
+  createTransportRoute: z.object({
+    name: z.string().trim().min(1).max(200),
+    zone: optionalText(200),
+    fee: z.coerce.number().finite().min(0).optional(),
+    vehicleId: optPositiveInt,
+  }),
+
+  createDriver: z.object({
+    fullName: z.string().trim().min(2).max(200),
+    phone,
+    licenseNo: optionalText(100),
+  }),
+
+  createVehicle: z.object({
+    plateNumber: z.string().trim().min(1).max(30),
+    capacity: z.coerce.number().int().positive().max(1000).optional(),
+    driverId: optPositiveInt,
+  }),
+
+  assignStudentRoute: z.object({
+    studentId: positiveInt,
+    routeId: positiveInt,
+    pickupPoint: optionalText(500),
+  }),
+
+  createSkillAssessment: z.object({
+    skillName: z.string().trim().min(1).max(200),
+    level: z.enum(["BEGINNING", "DEVELOPING", "PROFICIENT", "ADVANCED"]).optional(),
+    evidence: optionalText(20000),
+    term: z.string().trim().min(1).max(50),
+    year: yearNumber,
+    studentId: positiveInt,
+    competencyId: positiveInt,
+  }),
+
+  updateSkillAssessment: nonEmptyUpdate(z.object({
+    skillName: z.string().trim().min(1).max(200).optional(),
+    level: z.enum(["BEGINNING", "DEVELOPING", "PROFICIENT", "ADVANCED"]).optional(),
+    evidence: optionalText(20000),
+    term: z.string().trim().min(1).max(50).optional(),
+    year: optionalYear,
+  })),
+
+  updateSettings: z.object({
+    schoolName: z.string().trim().min(1).max(200),
+    address: optionalText(1000),
+    phone: optionalText(50),
+    email: z.union([z.literal(""), z.string().email().trim()]).optional(),
+    motto: optionalText(500),
+    county: optionalText(100),
+    logoUrl: z.union([z.literal(""), z.string().url().max(2048)]).optional(),
+    smsEnabled: z.boolean().optional(),
+    smsAbsenceAlerts: z.boolean().optional(),
+    smsFeeReminders: z.boolean().optional(),
+    smsReportCardAlerts: z.boolean().optional(),
+    emailEnabled: z.boolean().optional(),
+  }),
+
+  upsertTpadSubmission: z.object({
+    teacherId: optPositiveInt,
+    term: z.string().trim().min(1).max(50),
+    year: yearNumber,
+    data: z.record(z.string(), z.unknown()).optional(),
+    overallRating: optionalText(100),
+    comments: optionalText(20000),
+    status: z.enum(["DRAFT", "SUBMITTED", "APPROVED", "REJECTED"]).optional(),
+  }),
+
+  reviewTpadSubmission: z.object({
+    status: z.enum(["APPROVED", "REJECTED", "SUBMITTED"]),
+  }),
+
+  updateNemisUpi: z.object({
+    type: z.enum(["student", "teacher"]),
+    id: positiveInt,
+    nemisUpi: optionalText(100),
+  }),
+
+  createTimetableSubject: z.object({
+    name: z.string().trim().min(1).max(100),
+    code: optionalText(30),
+    grade: optionalText(50),
+  }),
+
+  createTimetableSlot: z.object({
+    dayOfWeek: z.coerce.number().int().min(1).max(5),
+    period: z.coerce.number().int().positive(),
+    room: optionalText(100),
+    classId: positiveInt,
+    teacherId: positiveInt,
+    subjectId: positiveInt,
+  }),
+
+  saveTimetableSettings: z.object({
+    termId: positiveInt,
+    classGroup: z.string().trim().min(1).max(100).optional(),
+    workingDays: z.array(z.coerce.number().int().min(1).max(7)).min(1).max(7).optional(),
+    maxPeriodsPerDay: z.coerce.number().int().positive().max(30).optional(),
+    periods: z.array(z.object({
+      id: positiveInt.nullable().optional(),
+      name: z.string().trim().min(1).max(100).optional(),
+      startTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+      endTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+      isBreak: z.boolean().optional(),
+      orderIndex: z.coerce.number().int().positive().optional(),
+    })).min(1).max(30).optional(),
+  }),
+
+  saveTimetableRequirements: z.object({
+    requirements: z.array(z.object({
+      classId: positiveInt,
+      subjectId: positiveInt,
+      assignedTeacherId: positiveInt.nullable().optional(),
+      lessonsPerWeek: z.coerce.number().int().positive(),
+      maxLessonsPerDay: z.coerce.number().int().positive().optional(),
+      requiresDoublePeriod: z.boolean().optional(),
+      preferredRoomType: optionalText(50),
+    })).max(1000),
+  }),
+
+  saveTeacherSubjects: z.object({
+    subjectIds: z.array(positiveInt).max(500),
+  }),
+
+  saveTeacherAvailability: z.object({
+    availability: z.array(z.object({
+      teacherId: positiveInt,
+      day: z.coerce.number().int().min(1).max(7),
+      periodId: positiveInt,
+      status: z.enum(["AVAILABLE", "UNAVAILABLE", "PREFERRED"]),
+    })).max(5000),
+  }),
+
+  saveTeacherRules: z.object({
+    rules: z.array(z.object({
+      teacherId: positiveInt,
+      maxPeriodsPerDay: z.coerce.number().int().positive().nullable().optional(),
+      maxPeriodsPerWeek: z.coerce.number().int().positive().nullable().optional(),
+    })).max(500),
+  }),
+
+  createRoom: z.object({
+    name: z.string().trim().min(1).max(100),
+    type: z.string().trim().min(1).max(50).optional(),
+    capacity: z.coerce.number().int().positive().max(10000).optional(),
+  }),
+
+  createTimetableTemplate: z.object({
+    name: z.string().trim().min(1).max(200),
+    versionId: positiveInt,
+  }),
+
+  applyTimetableTemplate: z.object({
+    settingsId: positiveInt,
+  }),
+
+  createSubstitution: z.object({
+    entryId: positiveInt,
+    substituteTeacherId: positiveInt,
+    date: dateOnly,
+    reason: optionalText(191),
+  }),
+
+  createGenerationJob: z.object({
+    settingsId: positiveInt,
+    sourceVersionId: positiveInt.nullable().optional(),
+  }),
+
+  updateTimetableEntry: nonEmptyUpdate(z.object({
+    day: z.coerce.number().int().min(1).max(7).optional(),
+    periodId: positiveInt.optional(),
+    teacherId: positiveInt.optional(),
+    roomId: positiveInt.nullable().optional(),
+  })),
+
+  compareTimetableVersions: z.object({
+    leftId: positiveInt,
+    rightId: positiveInt,
+  }).refine((value) => value.leftId !== value.rightId, {
+    message: "Choose two different timetable versions",
+  }),
+
+  createSchool: z.object({
+    name: z.string().trim().min(2).max(200),
+    subdomain: z.string().trim().min(2).max(63).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional(),
+    county: optionalText(100),
+    phone: optionalText(50),
+    email: z.string().email().trim().optional(),
+  }),
+
+  generateInvoices: z.object({
+    term: z.string().trim().min(1).max(50),
+    year: yearNumber,
+  }),
+
+  replyMessage: z.object({
+    recipientId: positiveInt,
+    subject: z.string().trim().min(1).max(200),
+    content: z.string().trim().min(1).max(20000),
+  }),
+
+  updateCompetency: nonEmptyUpdate(z.object({
+    name: z.string().trim().min(1).max(200).optional(),
+    description: optionalText(20000),
+    level: z.enum(["DEVELOPING", "PROFICIENT", "ADVANCED", "MASTERED"]).optional(),
+    evidence: optionalText(20000),
+  })),
+
+  updateLearnerProfile: nonEmptyUpdate(z.object({
+    term: z.string().trim().min(1).max(50).optional(),
+    year: z.preprocess((value) => value === "" ? undefined : value, z.string().trim().regex(/^\d{4}$/).optional()),
+    category: z.enum(["COMMUNICATION", "CRITICAL_THINKING", "CREATIVITY", "CITIZENSHIP", "DIGITAL_LITERACY", "SELF_MANAGEMENT"]).optional(),
+    level: z.enum(["BEGINNING", "DEVELOPING", "PROFICIENT", "ADVANCED", "MASTERED"]).optional(),
+    comments: optionalText(20000),
+  })),
+
+  idParams: idParams(),
+  classIdParams: idParams("classId"),
+  studentIdParams: idParams("studentId"),
+  assignmentIdParams: idParams("assignmentId"),
+  studentAssignmentParams: z.object({ assignmentId: positiveInt, studentId: positiveInt }),
+  paymentIdParams: idParams("paymentId"),
+  reportCardIdParams: idParams("reportCardId"),
+  parentIdParams: idParams("parentId"),
+  messageIdParams: idParams("id"),
+  settingsIdParams: idParams("settingsId"),
+  teacherIdParams: idParams("teacherId"),
+  versionIdParams: idParams("versionId"),
+  entryIdParams: z.object({ versionId: positiveInt, entryId: positiveInt }),
+  templateIdParams: idParams("templateId"),
+  substitutionIdParams: idParams("substitutionId"),
+  competencyIdParams: idParams("competencyId"),
+  checkoutRequestIdParams: z.object({ checkoutRequestId: z.string().trim().min(1).max(200) }),
+  jobIdParams: z.object({ jobId: z.string().uuid() }),
+
+  studentsQuery: z.object({
+    search: z.string().trim().max(200).optional(),
+    grade: z.string().trim().max(50).optional(),
+    page: z.coerce.number().int().positive().optional(),
+    limit: z.coerce.number().int().positive().optional(),
+  }),
+
+  assignmentsQuery: z.object({
+    classId: optPositiveInt,
+    teacherId: optPositiveInt,
+    term: optionalText(50),
+  }),
+
+  timetableQuery: z.object({
+    classId: optPositiveInt,
+    teacherId: optPositiveInt,
+  }),
+
+  timetableSettingsQuery: z.object({
+    termId: positiveInt,
+    classGroup: z.string().trim().min(1).max(100).optional(),
+  }),
+
+  timetableVersionsQuery: z.object({
+    settingsId: optPositiveInt,
+  }),
+
+  substitutionsQuery: z.object({
+    date: dateOnly.optional(),
+  }),
+
+  teacherQuery: z.object({
+    search: z.string().trim().max(200).optional(),
+  }),
+
+  assessmentsQuery: z.object({
+    term: optionalText(50),
+    year: optionalYear,
+    classId: optPositiveInt,
+    studentId: optPositiveInt,
+  }),
+
+  disciplineQuery: z.object({
+    studentId: optPositiveInt,
+  }),
+
+  learnerProfilesQuery: z.object({
+    studentId: optPositiveInt,
+    term: optionalText(50),
+    year: z.preprocess((value) => value === "" ? undefined : value, z.string().regex(/^\d{4}$/).optional()),
+  }),
+
+  feeQuery: z.object({
+    term: optionalText(50),
+    year: optionalYear,
+    status: optionalText(50),
+    studentId: optPositiveInt,
+    grade: optionalText(50),
+  }),
+
+  exportQuery: z.object({
+    studentId: optPositiveInt,
+    grade: optionalText(50),
+    term: optionalText(50),
+    year: optionalYear,
+  }),
+
+  parentQuery: z.object({
+    term: optionalText(50),
+    year: z.string().regex(/^\d{4}$/).optional(),
+    status: optionalText(50),
+  }),
+
+  competencyQuery: z.object({
+    grade: optionalText(50),
+    learningAreaId: optPositiveInt,
+    studentId: optPositiveInt,
+  }),
+
+  analyticsQuery: z.object({
+    classId: optPositiveInt,
+    term: optionalText(50),
+    year: optionalYear,
+  }),
+
+  attendanceQuery: z.object({
+    term: optionalText(50),
+    year: optionalYear,
+    classId: optPositiveInt,
+    date: dateOnly.optional(),
+  }),
+
+  tpadQuery: z.object({
+    teacherId: optPositiveInt,
+    term: optionalText(50),
+    year: optionalYear,
   }),
 };

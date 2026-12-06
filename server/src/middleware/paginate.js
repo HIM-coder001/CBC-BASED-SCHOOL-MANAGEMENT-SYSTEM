@@ -1,3 +1,5 @@
+import { sendValidationError } from "./validate.js";
+
 /**
  * Pagination middleware.
  *
@@ -15,11 +17,32 @@
  */
 export const paginate = ({ defaultLimit = 50, maxLimit = 200 } = {}) => {
   return (req, _res, next) => {
-    const page  = Math.max(1, parseInt(req.query.page)  || 1);
-    const limit = Math.min(
-      maxLimit,
-      Math.max(1, parseInt(req.query.limit) || defaultLimit)
-    );
+    const parsePositiveInteger = (value, field, fallback) => {
+      if (value === undefined) return fallback;
+      if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) {
+        return { field: `query.${field}`, message: "Must be a positive whole number" };
+      }
+      const parsed = Number(value);
+      if (!Number.isSafeInteger(parsed)) {
+        return { field: `query.${field}`, message: "Must be a safe whole number" };
+      }
+      return parsed;
+    };
+
+    const parsedPage = parsePositiveInteger(req.query.page, "page", 1);
+    const parsedLimit = parsePositiveInteger(req.query.limit, "limit", defaultLimit);
+    const errors = [parsedPage, parsedLimit].filter((value) => typeof value === "object");
+    if (errors.length) {
+      sendValidationError(_res, errors);
+      return;
+    }
+
+    const page = parsedPage;
+    const limit = Math.min(maxLimit, parsedLimit);
+    if (page > Math.floor(Number.MAX_SAFE_INTEGER / limit)) {
+      sendValidationError(_res, [{ field: "query.page", message: "Page is too large" }]);
+      return;
+    }
     const skip  = (page - 1) * limit;
 
     req.pagination = { page, limit, skip, take: limit };

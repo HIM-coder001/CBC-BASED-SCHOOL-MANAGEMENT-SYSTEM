@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   findImportedClass,
+  getImportRowError,
   normalizeImportHeader,
   normalizeImportedGender,
+  parseImportedDate,
 } from "../src/utils/studentImport.js";
 
 const classes = [
@@ -35,4 +37,21 @@ test("allows a blank class field and normalizes common gender values", () => {
   assert.equal(normalizeImportedGender("Female"), "FEMALE");
   assert.equal(normalizeImportedGender("M"), "MALE");
   assert.equal(normalizeImportedGender("unknown"), null);
+});
+
+test("parses Excel dates and rejects missing, invalid, or out-of-range dates", () => {
+  const expected = new Date("2015-01-01T00:00:00.000Z");
+  const excelSerial = (expected.getTime() - Date.UTC(1899, 11, 30)) / 86400000;
+  assert.equal(parseImportedDate(expected)?.toISOString(), expected.toISOString());
+  assert.equal(parseImportedDate(excelSerial)?.toISOString(), expected.toISOString());
+  assert.equal(parseImportedDate("not-a-date"), null);
+  assert.equal(parseImportedDate("2015-02-30"), null);
+  assert.equal(parseImportedDate(""), null);
+  assert.equal(parseImportedDate(new Date()), null);
+});
+
+test("converts spreadsheet database failures to safe row-level messages", () => {
+  assert.equal(getImportRowError({ code: "P2002" }), "A record with this unique value already exists.");
+  assert.equal(getImportRowError({ code: "P2003" }), "A referenced record is invalid.");
+  assert.equal(getImportRowError(new Error("database credentials")), "Could not import this row. Check the values and try again.");
 });

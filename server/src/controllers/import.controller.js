@@ -5,32 +5,61 @@ import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
 import {
   findImportedClass,
+  getImportRowError,
   normalizeImportHeader,
   normalizeImportedGender,
+  parseImportedDate,
 } from "../utils/studentImport.js";
 
 const parseSheet = async (buffer) => {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
+  try {
+    await workbook.xlsx.load(buffer);
+  } catch {
+    const parseError = new Error("Upload a valid .xlsx workbook.");
+    parseError.status = 400;
+    throw parseError;
+  }
   const sheet = workbook.worksheets[0];
+  if (!sheet) {
+    const parseError = new Error("The workbook must contain a worksheet.");
+    parseError.status = 400;
+    throw parseError;
+  }
   const rows = [];
   const headers = [];
   sheet.getRow(1).eachCell((cell, col) => { headers[col] = normalizeImportHeader(cell.value); });
+  if (!headers.some(Boolean)) {
+    const parseError = new Error("The first worksheet row must contain column headings.");
+    parseError.status = 400;
+    throw parseError;
+  }
   sheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) return;
     const obj = {};
     row.eachCell((cell, col) => { obj[headers[col]] = cell.value; });
     if (Object.values(obj).some((v) => v != null && v !== "")) rows.push(obj);
   });
+  if (rows.length === 0) {
+    const parseError = new Error("The worksheet must contain at least one data row.");
+    parseError.status = 400;
+    throw parseError;
+  }
   return rows;
+};
+
+const getImportSchoolId = (req) => {
+  const schoolId = req.user?.schoolId;
+  return Number.isSafeInteger(schoolId) && schoolId > 0 ? schoolId : null;
 };
 
 export const importStudents = async (req, res) => {
   try {
     if (!req.file) return error(res, "Excel file required", 400);
+    const schoolId = getImportSchoolId(req);
+    if (!schoolId) return error(res, "Your account must be assigned to a school before importing records.", 403);
     const rows = await parseSheet(req.file.buffer);
     const results = { created: 0, errors: [] };
-    const schoolId = req.user.schoolId ?? 1;
     const classes = await prisma.class.findMany({
       where: { schoolId },
       select: { id: true, name: true, grade: true, stream: true },
@@ -40,15 +69,19 @@ export const importStudents = async (req, res) => {
       const r = rows[i];
       const admissionNo = String(r.admissionnumber ?? r.admissionno ?? r.admission ?? "").trim();
       const fullName = String(r.fullname ?? r.name ?? "").trim();
-      const gender = normalizeImportedGender(r.gender ?? "M");
-      const dob = r.dob ?? r.dateofbirth ?? "2015-01-01";
+      const gender = normalizeImportedGender(r.gender);
+      const dob = parseImportedDate(r.dob ?? r.dateofbirth);
       const classValue = r.class ?? r.classname ?? "";
       if (!admissionNo || !fullName) {
         results.errors.push({ row: i + 2, message: "Missing admissionNo or fullName" });
         continue;
       }
       if (!gender) {
-        results.errors.push({ row: i + 2, message: "Gender must be Male, Female, or Other" });
+        results.errors.push({ row: i + 2, message: "Gender is required and must be Male, Female, or Other" });
+        continue;
+      }
+      if (!dob) {
+        results.errors.push({ row: i + 2, message: "A valid date of birth is required (student age must be 3–25)" });
         continue;
       }
       const classMatch = findImportedClass(classValue, classes);
@@ -70,7 +103,7 @@ export const importStudents = async (req, res) => {
         });
         results.created++;
       } catch (e) {
-        results.errors.push({ row: i + 2, message: e.message });
+        results.errors.push({ row: i + 2, message: getImportRowError(e) });
       }
     }
 
@@ -79,13 +112,15 @@ export const importStudents = async (req, res) => {
     });
     return success(res, results, "Import completed");
   } catch (err) {
-    return error(res, err.message);
+    return error(res, err.message, err.status ?? 500);
   }
 };
 
 export const importTeachers = async (req, res) => {
   try {
     if (!req.file) return error(res, "Excel file required", 400);
+    const schoolId = getImportSchoolId(req);
+    if (!schoolId) return error(res, "Your account must be assigned to a school before importing records.", 403);
     const rows = await parseSheet(req.file.buffer);
     const results = { created: 0, errors: [] };
     const hashed = await bcrypt.hash("password", 10);
@@ -101,16 +136,20 @@ export const importTeachers = async (req, res) => {
         results.errors.push({ row: i + 2, message: "Missing email, fullName, or tscNo" });
         continue;
       }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || phone.length < 7) {
+        results.errors.push({ row: i + 2, message: "A valid email and phone number are required" });
+        continue;
+      }
       try {
         const user = await prisma.user.create({
-          data: { fullName, email, password: hashed, role: "TEACHER", schoolId: req.user.schoolId ?? 1 },
+          data: { fullName, email, password: hashed, role: "TEACHER", schoolId },
         });
         await prisma.teacher.create({
-          data: { fullName, email, tscNo, phone: phone || "0700000000", subject, userId: user.id, schoolId: req.user.schoolId ?? 1 },
+          data: { fullName, email, tscNo, phone, subject, userId: user.id, schoolId },
         });
         results.created++;
       } catch (e) {
-        results.errors.push({ row: i + 2, message: e.message });
+        results.errors.push({ row: i + 2, message: getImportRowError(e) });
       }
     }
 
@@ -119,16 +158,17 @@ export const importTeachers = async (req, res) => {
     });
     return success(res, results, "Import completed");
   } catch (err) {
-    return error(res, err.message);
+    return error(res, err.message, err.status ?? 500);
   }
 };
 
 export const importClasses = async (req, res) => {
   try {
     if (!req.file) return error(res, "Excel file required", 400);
+    const schoolId = getImportSchoolId(req);
+    if (!schoolId) return error(res, "Your account must be assigned to a school before importing records.", 403);
     const rows = await parseSheet(req.file.buffer);
     const results = { created: 0, errors: [] };
-    const schoolId = req.user.schoolId;
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
@@ -155,7 +195,7 @@ export const importClasses = async (req, res) => {
         });
         results.created++;
       } catch (err) {
-        results.errors.push({ row: i + 2, message: err.message });
+        results.errors.push({ row: i + 2, message: getImportRowError(err) });
       }
     }
 
@@ -164,16 +204,17 @@ export const importClasses = async (req, res) => {
     });
     return success(res, results, "Class import completed");
   } catch (err) {
-    return error(res, err.message);
+    return error(res, err.message, err.status ?? 500);
   }
 };
 
 export const importParents = async (req, res) => {
   try {
     if (!req.file) return error(res, "Excel file required", 400);
+    const schoolId = getImportSchoolId(req);
+    if (!schoolId) return error(res, "Your account must be assigned to a school before importing records.", 403);
     const rows = await parseSheet(req.file.buffer);
     const results = { created: 0, errors: [] };
-    const schoolId = req.user.schoolId;
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
@@ -210,7 +251,7 @@ export const importParents = async (req, res) => {
       } catch (err) {
         const message = err.code === "P2002"
           ? "Email or phone already exists"
-          : err.message;
+          : getImportRowError(err);
         results.errors.push({ row: i + 2, message });
       }
     }
@@ -220,7 +261,7 @@ export const importParents = async (req, res) => {
     });
     return success(res, results, "Parent import completed");
   } catch (err) {
-    return error(res, err.message);
+    return error(res, err.message, err.status ?? 500);
   }
 };
 
