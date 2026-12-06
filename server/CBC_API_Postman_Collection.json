@@ -1,7 +1,8 @@
 {
   "info": {
-    "name": "CBC School Management System",
-    "description": "Complete API collection for CBC School Management System",
+    "name": "CBC School Management System API v1",
+    "description": "Versioned v1 API collection. Set BASE_URL to the API v1 base URL; /api remains a backward-compatible alias.",
+    "version": "1.0.0",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -120,6 +121,31 @@
               "raw": "{{BASE_URL}}/students",
               "host": ["{{BASE_URL}}"],
               "path": ["students"]
+            }
+          }
+        },
+        {
+          "name": "Bulk Delete Students",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{TOKEN}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"ids\": [1, 2, 3]}"
+            },
+            "url": {
+              "raw": "{{BASE_URL}}/students/bulk-delete",
+              "host": ["{{BASE_URL}}"],
+              "path": ["students", "bulk-delete"]
             }
           }
         }
@@ -450,12 +476,88 @@
           }
         }
       ]
+    },
+    {
+      "name": "Timetable Workflow",
+      "item": [
+        {
+          "name": "List Timetable Versions",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{TOKEN}}" }],
+            "url": {
+              "raw": "{{BASE_URL}}/timetable/versions",
+              "host": ["{{BASE_URL}}"],
+              "path": ["timetable", "versions"]
+            }
+          }
+        },
+        {
+          "name": "Publish Timetable Version",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Authorization", "value": "Bearer {{TOKEN}}" }],
+            "url": {
+              "raw": "{{BASE_URL}}/timetable/versions/1/publish",
+              "host": ["{{BASE_URL}}"],
+              "path": ["timetable", "versions", "1", "publish"]
+            }
+          }
+        },
+        {
+          "name": "Compare Timetable Versions",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{TOKEN}}" }],
+            "url": {
+              "raw": "{{BASE_URL}}/timetable/versions/compare?leftId=1&rightId=2",
+              "host": ["{{BASE_URL}}"],
+              "path": ["timetable", "versions", "compare"],
+              "query": [
+                { "key": "leftId", "value": "1" },
+                { "key": "rightId", "value": "2" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Export Timetable CSV",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{TOKEN}}" }],
+            "url": {
+              "raw": "{{BASE_URL}}/timetable/versions/1/export.csv",
+              "host": ["{{BASE_URL}}"],
+              "path": ["timetable", "versions", "1", "export.csv"]
+            }
+          }
+        },
+        {
+          "name": "Assign Substitute Teacher",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{TOKEN}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"entryId\":1,\"substituteTeacherId\":2,\"date\":\"2026-06-08\",\"reason\":\"Optional\"}"
+            },
+            "url": {
+              "raw": "{{BASE_URL}}/timetable/substitutions",
+              "host": ["{{BASE_URL}}"],
+              "path": ["timetable", "substitutions"]
+            }
+          }
+        }
+      ]
     }
   ],
   "variable": [
     {
       "key": "BASE_URL",
-      "value": "http://localhost:5000/api"
+      "value": "http://localhost:5000/api/v1"
     },
     {
       "key": "TOKEN",

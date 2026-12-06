@@ -2,8 +2,13 @@
 
 ## Base URL
 ```
-http://localhost:5000/api
+http://localhost:5000/api/v1
 ```
+
+## API Versioning
+- The current API version is **v1**. Endpoint paths in this document are relative to the versioned base URL above. For example, `POST /auth/login` is sent to `POST http://localhost:5000/api/v1/auth/login`.
+- New integrations should use `/api/v1`. The unversioned `/api` prefix remains a backward-compatible alias to v1; future breaking changes will be introduced under a new version prefix such as `/api/v2`.
+- The health check remains unversioned at `GET http://localhost:5000/health`.
 
 ## Authentication
 All endpoints (except `/auth/login`) require a Bearer token in the Authorization header:
@@ -104,8 +109,21 @@ Authorization: Bearer <token>
 ### Get All Students
 **GET** `/students`
 - **Query Parameters:**
-  - `classId`: Filter by class
+  - `page`: Page number (default: 1)
+  - `limit`: Results per page (default: 50, maximum: 200)
+  - `search`: Filter by student name or admission number
 - **Roles:** All authenticated users
+- **Response:** Includes `students`, `total`, `page`, and `limit`.
+
+### Bulk Delete Students
+**DELETE** `/students/bulk-delete`
+- **Roles:** ADMIN
+- **Body:** Provide 1–500 student IDs belonging to the authenticated school. Deletion of selected students and their related records is transactional.
+  ```json
+  {
+    "ids": [1, 2, 3]
+  }
+  ```
 
 ### Update Student
 **PUT** `/students/:id`
@@ -516,6 +534,72 @@ Authorization: Bearer <token>
 
 ---
 
+## 13. TIMETABLE GENERATION
+
+Timetable setup and generation endpoints are ADMIN-only and scoped to the authenticated school. Days use ISO-style numbers (`1` = Monday through `7` = Sunday). Break periods are configured in the period list and are never assigned lessons.
+
+### Save schedule settings
+**PUT** `/timetable/settings`
+- **Body:** `termId`, optional `classGroup`, `workingDays`, `maxPeriodsPerDay`, and an ordered `periods` array. Each period has `name`, 24-hour `startTime`/`endTime`, `isBreak`, and a unique positive `orderIndex`.
+- Replacing periods is rejected once timetable entries exist for those settings.
+
+### Get schedule settings
+**GET** `/timetable/settings?termId=1&classGroup=default`
+- Returns periods and weekly class/subject requirements for the selected term.
+
+### Configure teacher subject qualifications
+**PUT** `/timetable/teachers/:teacherId/subjects`
+- **Body:** `{ "subjectIds": [1, 2] }`. This replaces the teacher's subject qualification list; the teacher and subjects must belong to the same school.
+
+### Configure weekly class/subject requirements
+**PUT** `/timetable/settings/:settingsId/requirements`
+- **Body:** `requirements` array with `classId`, `subjectId`, `lessonsPerWeek`, `maxLessonsPerDay`, optional `assignedTeacherId`, `requiresDoublePeriod`, and optional `preferredRoomType`.
+- Assigned teachers must have an explicit qualification for the subject.
+- When a subject is grade-specific, its grade must match the class grade.
+
+### Configure teacher availability and limits
+**PUT** `/timetable/settings/:settingsId/availability`
+- **Body:** `availability` array with `teacherId`, working `day`, configured `periodId`, and status `AVAILABLE`, `UNAVAILABLE`, or `PREFERRED`.
+
+**PUT** `/timetable/settings/:settingsId/teacher-rules`
+- **Body:** `rules` array with `teacherId` and optional positive `maxPeriodsPerDay` / `maxPeriodsPerWeek`.
+
+### Manage rooms
+**GET** `/timetable/rooms` lists the school's rooms.
+**POST** `/timetable/rooms` creates a room with `name`, optional `type` (defaults to `CLASSROOM`), and optional `capacity`. Room type and capacity are enforced when a weekly requirement requests a preferred room type.
+
+### Generate a draft
+**POST** `/timetable/generate`
+- **Body:** `{ "settingsId": 1, "sourceVersionId": 2 }`; `sourceVersionId` is optional and any locked entries from it are preserved.
+- Returns HTTP 202 and a job ID. Poll **GET** `/timetable/jobs/:jobId` for status, progress, result, and the generated draft version.
+- The generator enforces exact weekly loads, teacher qualifications/availability and limits, class/teacher/room conflict rules, breaks, daily subject limits, and configured double periods. If no valid schedule can be completed, the job is marked failed and no timetable version or entries are saved.
+- Generation runs in a process-local worker; a process restart during generation can leave a job requiring operational recovery.
+
+### Manage timetable versions
+All routes below are scoped to the authenticated school. ADMIN can manage versions; TEACHER and STUDENT can only view published versions. A teacher sees their assigned lessons, while a student sees lessons for their class.
+
+- **GET** `/timetable/versions?settingsId=1` lists timetable versions. ADMIN may omit `settingsId`; TEACHER and STUDENT receive published versions only.
+- **GET** `/timetable/versions/:versionId` returns a timetable version with entries visible to the caller's role.
+- **PUT** `/timetable/versions/:versionId/entries/:entryId` (ADMIN) edits a draft entry using optional `day`, `periodId`, `teacherId`, and `roomId`. The change is rejected if the full timetable constraints would be violated.
+- **PUT** `/timetable/versions/:versionId/publish` (ADMIN) validates and publishes a draft; a previously published version for the same settings is archived.
+- **PUT** `/timetable/versions/:versionId/unpublish` (ADMIN) returns an unlocked published version to draft status.
+- **PUT** `/timetable/versions/:versionId/archive` (ADMIN) archives an unpublished version.
+- **GET** `/timetable/versions/compare?leftId=1&rightId=2` (ADMIN) compares two versions from the same settings.
+- **GET** `/timetable/versions/:versionId/export.csv` downloads the caller-visible lessons as CSV.
+
+### Timetable templates
+- **GET** `/timetable/templates` (ADMIN) lists templates for the school.
+- **POST** `/timetable/templates` (ADMIN) saves a template from a version: `{ "name": "Term schedule", "versionId": 1 }`.
+- **POST** `/timetable/templates/:templateId/apply` (ADMIN) creates a validated draft for `{ "settingsId": 1 }`; the template must fit the target settings and weekly requirements.
+- **DELETE** `/timetable/templates/:templateId` (ADMIN) deletes a template.
+
+### Teacher substitutions
+- **GET** `/timetable/substitutions?date=2026-06-08` lists substitutions visible to the caller. ADMIN sees the school's substitutions; TEACHER sees substitutions involving them; STUDENT sees substitutions for their class.
+- **POST** `/timetable/substitutions` (ADMIN) assigns a substitute for one published timetable entry using `{ "entryId": 1, "substituteTeacherId": 2, "date": "2026-06-08", "reason": "Optional" }`. The substitute must be qualified, available, and free for the term date and period.
+- **PUT** `/timetable/substitutions/:substitutionId/cancel` (ADMIN) cancels an active substitution.
+
+---
+
 ## Error Responses
 
 All error responses follow this format:
@@ -531,8 +615,11 @@ All error responses follow this format:
 - `400`: Bad request (validation error)
 - `401`: Unauthorized (no token or invalid token)
 - `403`: Forbidden (insufficient permissions)
-- `404`: Not found
+- `404`: Route or resource not found. Unknown routes return `{"success":false,"message":"Route GET /api/v1/unknown not found"}`.
+- `429`: Rate limit exceeded. Login and school registration/password-reset endpoints allow 10 requests per 15 minutes; the general API limit is 300 requests per minute.
 - `500`: Server error
+
+In production, unexpected server errors return the generic message `Internal server error`; implementation details are not exposed.
 
 ---
 
