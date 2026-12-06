@@ -1,5 +1,6 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
+import { buildStudentWhere } from "../utils/studentQuery.js";
 
 const deleteStudentRecords = (studentIds, schoolId) => {
   const relationWhere = { studentId: { in: studentIds } };
@@ -104,16 +105,11 @@ export const getStudentById = async (req, res) => {
 
 export const getStudents = async (req, res) => {
   try {
-    const { search } = req.query;
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const grade = typeof req.query.grade === "string" ? req.query.grade.trim() : "";
     const { skip, take, page, limit } = req.pagination;
     const schoolId = req.user.schoolId;
-
-    const where = { schoolId, ...(search && {
-      OR: [
-        { fullName:    { contains: search } },
-        { admissionNo: { contains: search } },
-      ],
-    }) };
+    const where = buildStudentWhere({ schoolId, search, grade });
 
     const [students, total] = await Promise.all([
       prisma.student.findMany({
@@ -121,7 +117,12 @@ export const getStudents = async (req, res) => {
         include: { class: true, user: true },
         skip,
         take,
-        orderBy: { fullName: "asc" },
+        orderBy: [
+          { class: { grade: "asc" } },
+          { class: { name: "asc" } },
+          { fullName: "asc" },
+          { id: "asc" },
+        ],
       }),
       prisma.student.count({ where }),
     ]);

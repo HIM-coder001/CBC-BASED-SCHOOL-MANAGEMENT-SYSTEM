@@ -112,8 +112,10 @@ Authorization: Bearer <token>
   - `page`: Page number (default: 1)
   - `limit`: Results per page (default: 50, maximum: 200)
   - `search`: Filter by student name or admission number
-- **Roles:** All authenticated users
+- `grade`: Filter by the exact class grade value. Use `unassigned` for students with no class.
+- **Roles:** ADMIN, TEACHER
 - **Response:** Includes `students`, `total`, `page`, and `limit`.
+- Grade and search filters are applied before pagination. Results are ordered by grade, class, student name, then ID. A large grade can span pages, but rows from different grades will not be interleaved.
 
 ### Bulk Delete Students
 **DELETE** `/students/bulk-delete`
