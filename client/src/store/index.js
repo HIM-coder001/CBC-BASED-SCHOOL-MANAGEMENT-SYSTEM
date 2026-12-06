@@ -1,63 +1,76 @@
 import { create } from 'zustand'
 
-export const useAuthStore = create((set) => ({
-  user: null,
-  token: localStorage.getItem('token'),
-  isAuthenticated: !!localStorage.getItem('token'),
+const VALID_ROLES = ['ADMIN', 'TEACHER', 'STUDENT', 'PARENT']
 
-  login: (user, token) => {
-    localStorage.setItem('token', token)
-    localStorage.setItem('user', JSON.stringify(user))
-    set({
-      user,
-      token,
-      isAuthenticated: true,
-    })
-  },
-
-  logout: () => {
+export const useAuthStore = create((set) => {
+  const clearSession = () => {
     localStorage.removeItem('token')
     localStorage.removeItem('user')
-    set({
-      user: null,
-      token: null,
-      isAuthenticated: false,
-    })
-  },
+    set({ user: null, token: null, isAuthenticated: false, isInitialized: true })
+  }
 
-  loadUser: () => {
-    try {
-      const userStr = localStorage.getItem('user')
-      const token = localStorage.getItem('token')
-      if (userStr && userStr !== 'undefined' && token && token !== 'undefined') {
-        // Check token expiry
-        try {
-          const payload = JSON.parse(atob(token.split('.')[1]))
-          if (payload.exp * 1000 < Date.now()) {
-            localStorage.removeItem('user')
-            localStorage.removeItem('token')
+  return {
+    user: null,
+    token: null,
+    isAuthenticated: false,
+    isInitialized: false,
+
+    login: (user, token) => {
+      localStorage.setItem('token', token)
+      localStorage.setItem('user', JSON.stringify(user))
+      set({
+        user,
+        token,
+        isAuthenticated: true,
+        isInitialized: true,
+      })
+    },
+
+    logout: () => {
+      localStorage.removeItem('token')
+      localStorage.removeItem('user')
+      set({
+        user: null,
+        token: null,
+        isAuthenticated: false,
+        isInitialized: true,
+      })
+    },
+
+    loadUser: () => {
+      try {
+        const userStr = localStorage.getItem('user')
+        const token = localStorage.getItem('token')
+        if (userStr && userStr !== 'undefined' && token && token !== 'undefined') {
+          // Check token expiry
+          try {
+            const payload = JSON.parse(atob(token.split('.')[1]))
+            if (payload.exp * 1000 < Date.now()) {
+              clearSession()
+              return
+            }
+          } catch {
+            // If we can't decode the token, clear it
+            clearSession()
             return
           }
-        } catch {
-          // If we can't decode the token, clear it
-          localStorage.removeItem('user')
-          localStorage.removeItem('token')
-          return
+          const user = JSON.parse(userStr)
+          if (!VALID_ROLES.includes(user?.role)) {
+            clearSession()
+            return
+          }
+          set({ user, token, isAuthenticated: true, isInitialized: true })
+        } else {
+          clearSession()
         }
-        const user = JSON.parse(userStr)
-        set({ user, token, isAuthenticated: true })
-      } else {
-        localStorage.removeItem('user')
-        localStorage.removeItem('token')
+      } catch {
+        clearSession()
       }
-    } catch {
-      localStorage.removeItem('user')
-      localStorage.removeItem('token')
-    }
-  },
+    },
 
-  setUser: (user) => set({ user }),
-}))
+    setUser: (user) => set({ user }),
+  }
+})
 
 export const useStudentStore = create((set) => ({
   students: [],

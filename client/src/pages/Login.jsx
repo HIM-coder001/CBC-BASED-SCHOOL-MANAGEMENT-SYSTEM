@@ -6,13 +6,6 @@ import { EduLinkLogoWhite } from '../components/EduLinkLogo'
 import EduLinkLogo from '../components/EduLinkLogo'
 import { Loader2, Eye, EyeOff, ArrowLeft } from 'lucide-react'
 
-const DEMO = [
-  { role: 'Admin',   email: 'admin@school.com',   color: 'bg-brand-500' },
-  { role: 'Teacher', email: 'teacher@school.com', color: 'bg-emerald-500' },
-  { role: 'Student', email: 'student@school.com', color: 'bg-amber-500' },
-  { role: 'Parent',  email: 'parent@school.com',  color: 'bg-rose-500' },
-]
-
 export default function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -32,22 +25,6 @@ export default function Login() {
       navigate('/')
     } catch (err) {
       setError(err.response?.data?.message || 'Invalid email or password.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const loginAsDemo = async (demoEmail) => {
-    setError('')
-    setLoading(true)
-    setEmail(demoEmail)
-    setPassword('password')
-    try {
-      const { data } = await authAPI.login(demoEmail, 'password')
-      login(data.data.user, data.data.token)
-      navigate('/')
-    } catch (err) {
-      setError(err.response?.data?.message || 'Demo login failed. Make sure the server is running and seeded.')
     } finally {
       setLoading(false)
     }
@@ -169,30 +146,6 @@ export default function Login() {
             }}>Forgot password?</button>
           </p>
 
-          {/* Demo credentials */}
-          <div className="mt-8">
-            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Quick demo access</p>
-            <div className="grid grid-cols-2 gap-2">
-              {DEMO.map(d => (
-                <button
-                  key={d.role}
-                  type="button"
-                  onClick={() => loginAsDemo(d.email)}
-                  disabled={loading}
-                  className="flex items-center gap-2.5 p-3 rounded-xl border border-surface-200 bg-white hover:border-brand-300 hover:shadow-soft transition-all text-left group disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <div className={`w-7 h-7 ${d.color} rounded-lg flex items-center justify-center shrink-0`}>
-                    <span className="text-white text-xs font-bold">{d.role[0]}</span>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold text-slate-700 group-hover:text-brand-600">{d.role}</p>
-                    <p className="text-xs text-slate-400 truncate" style={{ maxWidth: 110 }}>{d.email}</p>
-                  </div>
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-slate-400 mt-2 text-center">Password for all: <code className="bg-surface-100 px-1.5 py-0.5 rounded font-mono">password</code></p>
-          </div>
         </div>
       </div>
     </div>
