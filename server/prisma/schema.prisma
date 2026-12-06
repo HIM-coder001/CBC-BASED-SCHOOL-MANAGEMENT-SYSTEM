@@ -29,6 +29,9 @@ model School {
   feeStructures FeeStructure[]
   academicYears AcademicYear[]
   examSessions ExamSession[]
+  subjects      Subject[]
+  rooms         Room[]
+  timetableSettings TimetableSettings[]
 }
 
 model User {
@@ -55,11 +58,14 @@ model User {
   recordedPayments FeePayment[]      @relation("RecordedPayments")
   auditLogs        AuditLog[]
   importJobs       ImportJob[]
+  createdTimetables TimetableVersion[] @relation("TimetableVersionCreator")
+  requestedTimetableJobs TimetableGenerationJob[] @relation("TimetableJobRequester")
+  createdTimetableTemplates TimetableTemplate[] @relation("TimetableTemplateCreator")
 }
 
 model Student {
   id          Int      @id @default(autoincrement())
-  admissionNo String   @unique
+  admissionNo String
   fullName    String
   gender      String
   dob         DateTime
@@ -118,6 +124,13 @@ model Teacher {
   assignments      Assignment[]
   timetableSlots   TimetableSlot[]
   tpadSubmissions  TpadSubmission[]
+  subjectQualifications TeacherSubject[]
+  timetableAvailabilities TeacherAvailability[]
+  timetableRules TimetableTeacherRule[]
+  timetableEntries TimetableEntry[]
+  assignedRequirements ClassSubjectRequirement[] @relation("RequirementTeacher")
+  substitutionsAsOriginal Substitution[] @relation("OriginalSubstituteTeacher")
+  substitutionsAsReplacement Substitution[] @relation("ReplacementSubstituteTeacher")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -136,6 +149,8 @@ model Class {
   teachers    Teacher[]
   assignments Assignment[] @relation("ClassAssignments")
   timetableSlots TimetableSlot[]
+  subjectRequirements ClassSubjectRequirement[]
+  timetableEntries TimetableEntry[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -442,6 +457,7 @@ model Term {
   isLocked       Boolean      @default(false)
   academicYearId Int
   academicYear   AcademicYear @relation(fields: [academicYearId], references: [id])
+  timetableSettings TimetableSettings[]
   createdAt      DateTime     @default(now())
 }
 
@@ -452,8 +468,15 @@ model Subject {
   name           String
   code           String?
   grade          String?
+  schoolId       Int             @default(1)
+  school         School          @relation(fields: [schoolId], references: [id])
+  qualifications TeacherSubject[]
+  requirements   ClassSubjectRequirement[]
+  timetableEntries TimetableEntry[]
   timetableSlots TimetableSlot[]
   createdAt      DateTime        @default(now())
+
+  @@index([schoolId, grade])
 }
 
 model TimetableSlot {
@@ -470,6 +493,216 @@ model TimetableSlot {
   createdAt DateTime @default(now())
 
   @@unique([classId, dayOfWeek, period])
+}
+
+model TimetableSettings {
+  id                Int              @id @default(autoincrement())
+  schoolId          Int              @default(1)
+  school            School           @relation(fields: [schoolId], references: [id])
+  termId            Int
+  term              Term             @relation(fields: [termId], references: [id])
+  classGroup        String           @default("default")
+  workingDays       Json
+  maxPeriodsPerDay  Int              @default(8)
+  periods           TimetablePeriod[]
+  requirements      ClassSubjectRequirement[]
+  teacherAvailability TeacherAvailability[]
+  teacherRules      TimetableTeacherRule[]
+  versions          TimetableVersion[]
+  generationJobs    TimetableGenerationJob[]
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@unique([schoolId, termId, classGroup])
+}
+
+model TimetablePeriod {
+  id          Int                @id @default(autoincrement())
+  settingsId  Int
+  settings    TimetableSettings  @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+  name        String
+  startTime   String
+  endTime     String
+  isBreak     Boolean            @default(false)
+  orderIndex  Int
+  entries     TimetableEntry[]
+  availability TeacherAvailability[]
+  createdAt   DateTime           @default(now())
+
+  @@unique([settingsId, orderIndex])
+}
+
+model ClassSubjectRequirement {
+  id                  Int               @id @default(autoincrement())
+  settingsId          Int
+  settings            TimetableSettings @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+  classId             Int
+  class               Class             @relation(fields: [classId], references: [id])
+  subjectId           Int
+  subject             Subject           @relation(fields: [subjectId], references: [id])
+  assignedTeacherId   Int?
+  assignedTeacher     Teacher?          @relation("RequirementTeacher", fields: [assignedTeacherId], references: [id])
+  lessonsPerWeek      Int
+  maxLessonsPerDay    Int               @default(2)
+  requiresDoublePeriod Boolean          @default(false)
+  preferredRoomType   String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  @@unique([settingsId, classId, subjectId])
+  @@index([classId, subjectId])
+}
+
+model TeacherSubject {
+  id        Int      @id @default(autoincrement())
+  teacherId Int
+  teacher   Teacher  @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  subjectId Int
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([teacherId, subjectId])
+  @@index([subjectId])
+}
+
+model TeacherAvailability {
+  id         Int                  @id @default(autoincrement())
+  settingsId Int
+  settings   TimetableSettings    @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+  teacherId  Int
+  teacher    Teacher              @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  day        Int
+  periodId   Int
+  period     TimetablePeriod      @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  status     AvailabilityStatus   @default(AVAILABLE)
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+
+  @@unique([settingsId, teacherId, day, periodId])
+  @@index([teacherId, day])
+}
+
+model TimetableTeacherRule {
+  id                Int               @id @default(autoincrement())
+  settingsId        Int
+  settings          TimetableSettings @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+  teacherId         Int
+  teacher           Teacher           @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  maxPeriodsPerDay  Int?
+  maxPeriodsPerWeek Int?
+
+  @@unique([settingsId, teacherId])
+}
+
+model Room {
+  id        Int              @id @default(autoincrement())
+  schoolId  Int              @default(1)
+  school    School           @relation(fields: [schoolId], references: [id])
+  name      String
+  capacity  Int?
+  type      String           @default("CLASSROOM")
+  entries   TimetableEntry[]
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@unique([schoolId, name])
+}
+
+model TimetableVersion {
+  id              Int                   @id @default(autoincrement())
+  settingsId      Int
+  settings        TimetableSettings     @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+  name            String
+  status          TimetableVersionStatus @default(DRAFT)
+  createdById     Int
+  createdBy       User                  @relation("TimetableVersionCreator", fields: [createdById], references: [id])
+  generationScore Int?
+  notes           String?               @db.Text
+  publishedAt     DateTime?
+  entries         TimetableEntry[]
+  generationJobs  TimetableGenerationJob[]
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([settingsId, status])
+}
+
+model TimetableEntry {
+  id            Int              @id @default(autoincrement())
+  versionId     Int
+  version       TimetableVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  classId       Int
+  class         Class            @relation(fields: [classId], references: [id])
+  subjectId     Int
+  subject       Subject          @relation(fields: [subjectId], references: [id])
+  teacherId     Int
+  teacher       Teacher          @relation(fields: [teacherId], references: [id])
+  roomId        Int?
+  room          Room?            @relation(fields: [roomId], references: [id])
+  periodId      Int
+  period        TimetablePeriod  @relation(fields: [periodId], references: [id])
+  day           Int
+  isLocked      Boolean          @default(false)
+  isDoubleStart Boolean          @default(false)
+  substitutions Substitution[]
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@unique([versionId, classId, day, periodId])
+  @@unique([versionId, teacherId, day, periodId])
+  @@unique([versionId, roomId, day, periodId])
+  @@index([classId, day, periodId])
+  @@index([teacherId, day, periodId])
+}
+
+model TimetableGenerationJob {
+  id            Int                   @id @default(autoincrement())
+  jobId         String                @unique @default(uuid())
+  settingsId    Int
+  settings      TimetableSettings     @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+  requestedById Int
+  requestedBy   User                  @relation("TimetableJobRequester", fields: [requestedById], references: [id])
+  versionId     Int?
+  version       TimetableVersion?     @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  status        GenerationJobStatus   @default(PENDING)
+  progress      Int                   @default(0)
+  result        Json?
+  error         String?               @db.Text
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@index([settingsId, status])
+}
+
+model TimetableTemplate {
+  id          Int      @id @default(autoincrement())
+  schoolId    Int      @default(1)
+  name        String
+  classGroup  String   @default("default")
+  settings    Json
+  entries     Json
+  createdById Int?
+  createdBy   User?    @relation("TimetableTemplateCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  @@unique([schoolId, name])
+}
+
+model Substitution {
+  id                  Int                @id @default(autoincrement())
+  entryId             Int
+  entry               TimetableEntry     @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  date                DateTime           @db.Date
+  originalTeacherId   Int
+  originalTeacher     Teacher            @relation("OriginalSubstituteTeacher", fields: [originalTeacherId], references: [id])
+  substituteTeacherId Int
+  substituteTeacher   Teacher            @relation("ReplacementSubstituteTeacher", fields: [substituteTeacherId], references: [id])
+  reason              String?
+  status              SubstitutionStatus @default(PENDING)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  @@index([date, status])
 }
 
 model Route {
@@ -680,6 +913,31 @@ enum Role {
   TEACHER
   STUDENT
   PARENT
+}
+
+enum TimetableVersionStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AvailabilityStatus {
+  AVAILABLE
+  UNAVAILABLE
+  PREFERRED
+}
+
+enum GenerationJobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum SubstitutionStatus {
+  PENDING
+  ASSIGNED
+  CANCELLED
 }
 
 enum AttendanceStatus {
