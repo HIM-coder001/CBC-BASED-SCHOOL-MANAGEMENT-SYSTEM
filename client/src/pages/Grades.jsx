@@ -385,12 +385,12 @@ description={search ? 'No results match your search.' : 'Use "Enter Marks" to re
               onChange={e => setSelTerm(e.target.value)}
               options={[{value:'1',label:'Term 1'},{value:'2',label:'Term 2'},{value:'3',label:'Term 3'}]}
             />
-            <Combobox
+            <Select
               label="Learning Area" required
               value={selAreaId}
-              onChange={v => { setSelAreaId(v); setSelStrandId(''); setSelSubStrandId('') }}
+              onChange={e => { setSelAreaId(e.target.value); setSelStrandId(''); setSelSubStrandId('') }}
               options={filteredAreas.map(a => ({ value: a.id, label: a.name }))}
-              placeholder={selClassId ? `Type to search (${filteredAreas.length} areas for Grade ${classGrade})…` : 'Select a class first'}
+              placeholder={selClassId ? `Choose a learning area (${filteredAreas.length} for Grade ${classGrade})` : 'Select a class first'}
               disabled={!selClassId}
             />
           </div>
