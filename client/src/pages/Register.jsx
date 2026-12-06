@@ -20,6 +20,7 @@ const EMPTY_FORM = {
 export default function Register() {
   const [form, setForm] = useState(EMPTY_FORM)
   const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [acceptedTerms, setAcceptedTerms] = useState(false)
@@ -164,7 +165,17 @@ export default function Register() {
                 </div>
                 <div className="space-y-1.5">
                   <label className="block text-sm font-medium text-slate-700">Confirm password</label>
-                  <input type={showPassword ? 'text' : 'password'} className="input-field" value={form.confirmPassword} onChange={update('confirmPassword')} minLength={10} required />
+                  <div className="relative">
+                    <input type={showConfirmPassword ? 'text' : 'password'} className="input-field pr-10" value={form.confirmPassword} onChange={update('confirmPassword')} minLength={10} required />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((value) => !value)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    >
+                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>
