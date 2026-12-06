@@ -1,7 +1,7 @@
 import express from "express";
 import {
   createStudent, getStudents, getStudentById,
-  updateStudent, deleteStudent, getMyStudentRecord,
+  updateStudent, deleteStudent, deleteStudents, getMyStudentRecord,
 } from "../controllers/student.controller.js";
 import { protect }   from "../middleware/auth.middleware.js";
 import { authorize } from "../middleware/role.middleware.js";
@@ -16,6 +16,7 @@ router.post("/",   protect, authorize("ADMIN"),                        validate(
 router.get("/",    protect, authorize("ADMIN", "TEACHER"), paginate(),            getStudents);
 router.get("/:id", protect, authorize("ADMIN", "TEACHER", "PARENT"),  getStudentById);
 router.put("/:id", protect, authorize("ADMIN"),                        validate(schemas.updateStudent), updateStudent);
+router.delete("/bulk-delete", protect, authorize("ADMIN"),             deleteStudents);
 router.delete("/:id", protect, authorize("ADMIN"),                     deleteStudent);
 
 export default router;

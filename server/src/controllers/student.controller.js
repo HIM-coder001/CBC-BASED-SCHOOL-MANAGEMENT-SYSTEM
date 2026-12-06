@@ -1,6 +1,30 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
 
+const deleteStudentRecords = (studentIds, schoolId) => {
+  const relationWhere = { studentId: { in: studentIds } };
+  const deleteStudents = studentIds.length === 1
+    ? prisma.student.delete({ where: { id: studentIds[0] } })
+    : prisma.student.deleteMany({ where: { id: { in: studentIds }, schoolId } });
+
+  return prisma.$transaction([
+    prisma.feePayment.deleteMany({ where: relationWhere }),
+    prisma.feeInvoice.deleteMany({ where: relationWhere }),
+    prisma.skillAssessment.deleteMany({ where: relationWhere }),
+    prisma.competency.deleteMany({ where: relationWhere }),
+    prisma.learnerProfile.deleteMany({ where: relationWhere }),
+    prisma.studentAssignment.deleteMany({ where: relationWhere }),
+    prisma.attendance.deleteMany({ where: relationWhere }),
+    prisma.assessment.deleteMany({ where: relationWhere }),
+    prisma.reportCard.deleteMany({ where: relationWhere }),
+    prisma.disciplineRecord.deleteMany({ where: relationWhere }),
+    prisma.studentRoute.deleteMany({ where: relationWhere }),
+    prisma.bookLoan.deleteMany({ where: relationWhere }),
+    prisma.examResult.deleteMany({ where: relationWhere }),
+    deleteStudents,
+  ]);
+};
+
 export const getMyStudentRecord = async (req, res) => {
   try {
     const student = await prisma.student.findUnique({
@@ -49,7 +73,9 @@ export const createStudent = async (req, res) => {
     });
     return success(res, student, "Student created successfully");
   } catch (err) {
-    if (err.code === "P2002") return error(res, "Admission number already exists", 400);
+    if (err.code === "P2002") {
+      return error(res, "Admission number already exists in this school or the linked user is already assigned", 400);
+    }
     return error(res, err.message);
   }
 };
@@ -138,7 +164,9 @@ export const updateStudent = async (req, res) => {
     return success(res, updated, "Student updated successfully");
   } catch (err) {
     if (err.code === "P2025") return error(res, "Record not found", 404);
-    if (err.code === "P2002") return error(res, "Admission number already exists", 400);
+    if (err.code === "P2002") {
+      return error(res, "Admission number already exists in this school", 400);
+    }
     return error(res, err.message);
   }
 };
@@ -152,26 +180,42 @@ export const deleteStudent = async (req, res) => {
     const existing = await prisma.student.findUnique({ where: { id: studentId } });
     if (!existing || existing.schoolId !== req.user.schoolId) return error(res, "Student not found", 404);
 
-    await prisma.$transaction([
-      prisma.feePayment.deleteMany({ where: { studentId } }),
-      prisma.feeInvoice.deleteMany({ where: { studentId } }),
-      prisma.skillAssessment.deleteMany({ where: { studentId } }),
-      prisma.competency.deleteMany({ where: { studentId } }),
-      prisma.learnerProfile.deleteMany({ where: { studentId } }),
-      prisma.studentAssignment.deleteMany({ where: { studentId } }),
-      prisma.attendance.deleteMany({ where: { studentId } }),
-      prisma.assessment.deleteMany({ where: { studentId } }),
-      prisma.reportCard.deleteMany({ where: { studentId } }),
-      prisma.disciplineRecord.deleteMany({ where: { studentId } }),
-      prisma.studentRoute.deleteMany({ where: { studentId } }),
-      prisma.bookLoan.deleteMany({ where: { studentId } }),
-      prisma.examResult.deleteMany({ where: { studentId } }),
-      prisma.student.delete({ where: { id: studentId } }),
-    ]);
+    await deleteStudentRecords([studentId], req.user.schoolId);
 
     return success(res, null, "Student deleted successfully");
   } catch (err) {
     if (err.code === "P2025") return error(res, "Record not found", 404);
+    return error(res, err.message);
+  }
+};
+
+export const deleteStudents = async (req, res) => {
+  try {
+    const ids = req.body?.ids;
+    if (
+      !Array.isArray(ids)
+      || ids.length === 0
+      || ids.length > 500
+      || ids.some(id => !Number.isSafeInteger(id) || id <= 0)
+    ) {
+      return error(res, "Provide between 1 and 500 valid student IDs", 400);
+    }
+
+    const studentIds = [...new Set(ids)];
+    const existingStudents = await prisma.student.findMany({
+      where: { id: { in: studentIds }, schoolId: req.user.schoolId },
+      select: { id: true },
+    });
+    if (existingStudents.length !== studentIds.length) {
+      return error(res, "One or more selected students were not found", 404);
+    }
+
+    const results = await deleteStudentRecords(studentIds, req.user.schoolId);
+    const lastResult = results[results.length - 1];
+    const deleted = typeof lastResult.count === "number" ? lastResult.count : 1;
+    return success(res, { deleted }, "Selected students deleted successfully");
+  } catch (err) {
+    if (err.code === "P2025") return error(res, "One or more selected students were not found", 404);
     return error(res, err.message);
   }
 };

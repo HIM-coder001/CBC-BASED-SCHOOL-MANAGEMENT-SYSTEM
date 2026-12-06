@@ -256,7 +256,7 @@ async function upsertUser(email, pw, role, fullName) {
 
 async function upsertStudent(admissionNo, fullName, gender, dob, classId, parentId, userId) {
   return prisma.student.upsert({
-    where: { admissionNo },
+    where: { schoolId_admissionNo: { schoolId: 1, admissionNo } },
     update: { classId, parentId, schoolId: 1 },
     create: { admissionNo, fullName, gender, dob: new Date(dob), classId, parentId, userId, schoolId: 1 },
   });

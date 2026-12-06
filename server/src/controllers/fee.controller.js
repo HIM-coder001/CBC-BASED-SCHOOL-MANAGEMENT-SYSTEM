@@ -3,6 +3,7 @@ import { success, error } from "../utils/response.js";
 import { initiateSTKPush } from "../utils/mpesa.js";
 import { notifyPaymentReceived } from "../utils/notify.js";
 import { generateReceiptPDF } from "../utils/pdf/receipt.pdf.js";
+import logger from "../utils/logger.js";
 
  //fee structure
 
@@ -216,10 +217,21 @@ export const paybillCallback = async (req, res) => {
     });
 
     if (billRef && amount > 0) {
-      const admissionNo = billRef.split("-")[0]?.trim();
-      const student = admissionNo
-        ? await prisma.student.findUnique({ where: { admissionNo } })
-        : null;
+      const admissionNo = String(billRef).trim();
+      const matchingStudents = admissionNo
+        ? await prisma.student.findMany({
+            where: { admissionNo },
+            select: { id: true, schoolId: true, fullName: true, admissionNo: true },
+          })
+        : [];
+      const student = matchingStudents.length === 1 ? matchingStudents[0] : null;
+
+      if (matchingStudents.length > 1) {
+        logger.warn({
+          msg: "M-Pesa Paybill reference is ambiguous; transaction left unmatched",
+          transId,
+        });
+      }
 
       if (student) {
         const now = new Date();
@@ -243,7 +255,7 @@ export const paybillCallback = async (req, res) => {
 
     return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
   } catch (err) {
-    console.error("Paybill callback:", err.message);
+    logger.error({ msg: "Paybill callback failed", error: err.message });
     return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
   }
 };
