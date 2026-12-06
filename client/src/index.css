@@ -19,6 +19,7 @@
   }
   .btn-primary   { @apply btn px-3 py-2 text-sm bg-brand-600 text-white hover:bg-brand-700 focus:ring-brand-500 shadow-soft; }
   .btn-secondary { @apply btn px-3 py-2 text-sm bg-surface-100 text-slate-700 hover:bg-surface-200 focus:ring-slate-300 border border-surface-200; }
+  .pagination-previous { @apply border-brand-200 bg-white text-brand-700 hover:border-brand-300 hover:bg-brand-50 focus:ring-brand-500; }
   .btn-danger    { @apply btn px-3 py-2 text-sm bg-red-600 text-white hover:bg-red-700 focus:ring-red-500; }
   .btn-ghost     { @apply btn px-3 py-2 text-sm text-slate-600 hover:bg-surface-100 focus:ring-slate-300; }
   .btn-sm        { @apply text-xs px-2.5 py-1.5; }

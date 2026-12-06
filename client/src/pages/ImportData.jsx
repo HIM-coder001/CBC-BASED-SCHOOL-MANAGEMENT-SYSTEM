@@ -50,12 +50,17 @@ export default function ImportData() {
             <h3 className="font-semibold capitalize">{type}</h3>
             <p className="text-sm text-slate-500">
               {{
-                students: 'Columns: admissionno, fullname, gender, dob',
+                students: 'Columns: admission number, full name, gender, date of birth, class (optional)',
                 teachers: 'Columns: email, fullname, tscno, phone, subject',
                 classes: 'Columns: name, grade. Optional: stream',
                 parents: 'Columns: fullname, email, phone. Optional: occupation',
               }[type]}
             </p>
+            {type === 'students' && (
+              <p className="text-xs text-slate-500">
+                Class must match an existing class name. A grade-only value is accepted only when that grade has one class.
+              </p>
+            )}
             {type === 'parents' && (
               <p className="text-xs text-slate-500">
                 Parent accounts are created with a random initial password. Parents should use Forgot password to set their own.
