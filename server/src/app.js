@@ -1,7 +1,6 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
 
 import studentRoutes      from "./routes/student.routes.js";
 import classRoutes        from "./routes/class.routes.js";
@@ -34,6 +33,9 @@ import nemisRoutes          from "./routes/nemis.routes.js";
 import schoolRoutes         from "./routes/school.routes.js";
 import logger               from "./utils/logger.js";
 import { sanitizeBody }     from "./middleware/sanitize.middleware.js";
+import { apiLimiter, loginLimiter } from "./middleware/rateLimit.middleware.js";
+import errorHandler         from "./middleware/errorHandler.middleware.js";
+import notFoundHandler      from "./middleware/notFound.middleware.js";
 
 const app = express();
 
@@ -71,23 +73,6 @@ app.use((req, _res, next) => {
   next();
 });
 
-// Rate limiting
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  message: { success: false, message: "Too many login attempts. Please try again in 15 minutes." },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
-const apiLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 300,
-  message: { success: false, message: "Too many requests. Please slow down." },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
 app.use("/api/auth/login",    loginLimiter);
 app.use("/api/v1/auth/login", loginLimiter);
 app.use("/api/auth/register-school", loginLimiter);
@@ -97,7 +82,6 @@ app.use("/api/v1/auth/forgot-password", loginLimiter);
 app.use("/api/auth/reset-password", loginLimiter);
 app.use("/api/v1/auth/reset-password", loginLimiter);
 app.use("/api",    apiLimiter);
-app.use("/api/v1", apiLimiter);
 
 // Health check
 app.get("/health", (_req, res) => {
@@ -140,20 +124,7 @@ v1.use("/schools",          schoolRoutes);
 app.use("/api/v1", v1);
 app.use("/api",    v1); // backward-compatible alias
 
-// Global error handler
-app.use((err, req, res, _next) => {
-  const status = err.status ?? 500;
-  logger.error({ message: err.message, stack: err.stack, url: req.url, status });
-
-  // Never send raw error internals to the client in production
-  const isClientError = status >= 400 && status < 500;
-  const message = isClientError
-    ? (err.message ?? "Bad request")
-    : process.env.NODE_ENV === "production"
-      ? "Internal server error"
-      : (err.message ?? "Internal server error");
-
-  res.status(status).json({ success: false, message });
-});
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 export default app;
