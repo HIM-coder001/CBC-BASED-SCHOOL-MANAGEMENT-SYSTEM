@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react'
 import Layout from '../components/Layout'
 import { Card, Button, Input, Select, Modal, Alert, PageHeader } from '../components/ui'
+import Pagination from '../components/Pagination'
 import { userAPI, authAPI } from '../api'
 import { Plus, Key, Trash2, CheckCircle } from 'lucide-react'
 
 const ROLES = ['ADMIN', 'TEACHER', 'STUDENT', 'PARENT']
+const PAGE_SIZE = 20
 
 const ROLE_COLORS = {
   ADMIN:   'bg-red-100 text-red-700',
@@ -15,6 +17,7 @@ const ROLE_COLORS = {
 
 export default function Users() {
   const [users, setUsers]       = useState([])
+  const [page, setPage] = useState(1)
   const [loading, setLoading]   = useState(true)
   const [error, setError]       = useState('')
   const [successMsg, setSuccessMsg] = useState('')
@@ -54,6 +57,13 @@ export default function Users() {
     setSuccessMsg(msg)
     setTimeout(() => setSuccessMsg(''), 4000)
   }
+
+  const totalPages = Math.max(1, Math.ceil(users.length / PAGE_SIZE))
+  const visibleUsers = users.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
 
   // ── Create ──────────────────────────────────────────────────────────────
   const openCreate = () => {
@@ -161,43 +171,51 @@ export default function Users() {
         ) : users.length === 0 ? (
           <p className="p-6 text-slate-400 text-center">No users found.</p>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-slate-500 bg-slate-50">
-                <th className="p-3 font-medium">Name</th>
-                <th className="p-3 font-medium">Email</th>
-                <th className="p-3 font-medium">Role</th>
-                <th className="p-3 font-medium">Created</th>
-                <th className="p-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {users.map(u => (
-                <tr key={u.id} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
-                  <td className="p-3 font-medium text-slate-800">{u.fullName}</td>
-                  <td className="p-3 text-slate-600">{u.email}</td>
-                  <td className="p-3">
-                    <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-semibold ${ROLE_COLORS[u.role] ?? 'bg-slate-100 text-slate-600'}`}>
-                      {u.role}
-                    </span>
-                  </td>
-                  <td className="p-3 text-slate-400 text-xs">
-                    {new Date(u.createdAt).toLocaleDateString('en-KE')}
-                  </td>
-                  <td className="p-3 text-right">
-                    <div className="flex gap-2 justify-end">
-                      <Button variant="secondary" size="sm" onClick={() => openReset(u)}>
-                        <Key className="w-3 h-3" />Reset PW
-                      </Button>
-                      <Button variant="danger" size="sm" onClick={() => setDeleteId(u.id)}>
-                        <Trash2 className="w-3 h-3" />
-                      </Button>
-                    </div>
-                  </td>
+          <>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-left text-slate-500 bg-slate-50">
+                  <th className="p-3 font-medium">Name</th>
+                  <th className="p-3 font-medium">Email</th>
+                  <th className="p-3 font-medium">Role</th>
+                  <th className="p-3 font-medium">Created</th>
+                  <th className="p-3" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {visibleUsers.map(u => (
+                  <tr key={u.id} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
+                    <td className="p-3 font-medium text-slate-800">{u.fullName}</td>
+                    <td className="p-3 text-slate-600">{u.email}</td>
+                    <td className="p-3">
+                      <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-semibold ${ROLE_COLORS[u.role] ?? 'bg-slate-100 text-slate-600'}`}>
+                        {u.role}
+                      </span>
+                    </td>
+                    <td className="p-3 text-slate-400 text-xs">
+                      {new Date(u.createdAt).toLocaleDateString('en-KE')}
+                    </td>
+                    <td className="p-3 text-right">
+                      <div className="flex gap-2 justify-end">
+                        <Button variant="secondary" size="sm" onClick={() => openReset(u)}>
+                          <Key className="w-3 h-3" />Reset PW
+                        </Button>
+                        <Button variant="danger" size="sm" onClick={() => setDeleteId(u.id)}>
+                          <Trash2 className="w-3 h-3" />
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <Pagination
+              totalItems={users.length}
+              currentPage={page}
+              pageSize={PAGE_SIZE}
+              onPageChange={setPage}
+            />
+          </>
         )}
       </Card>
 

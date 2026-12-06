@@ -1,14 +1,18 @@
 import { useState, useEffect } from 'react'
 import Layout from '../components/Layout'
 import { Card, Button, Input, Modal, Alert, EmptyState, SkeletonTable, PageHeader, Badge, ConfirmModal } from '../components/ui'
+import Pagination from '../components/Pagination'
 import { parentAPI, studentAPI, userAPI } from '../api'
 import { Plus, Edit2, Trash2, Users, Search, Link2 } from 'lucide-react'
 
 const EMPTY_FORM = { fullName: '', email: '', phone: '', password: '' }
+const PAGE_SIZE = 20
+const STUDENT_FETCH_LIMIT = 200
 
 export default function Parents() {
   const [parents, setParents]   = useState([])
   const [students, setStudents] = useState([])
+  const [page, setPage] = useState(1)
   const [loading, setLoading]   = useState(true)
   const [showModal, setShowModal]     = useState(false)
   const [showLinkModal, setShowLinkModal] = useState(false)
@@ -24,6 +28,7 @@ export default function Parents() {
   const [deleting, setDeleting] = useState(false)
 
   useEffect(() => { fetchParents(); fetchStudents() }, [])
+  useEffect(() => { setPage(1) }, [search])
 
   const fetchParents = async () => {
     try {
@@ -36,8 +41,19 @@ export default function Parents() {
 
   const fetchStudents = async () => {
     try {
-      const { data } = await studentAPI.getAll()
-      setStudents(data.data?.students ?? data.data ?? [])
+      const { data } = await studentAPI.getAll({ page: 1, limit: STUDENT_FETCH_LIMIT })
+      const firstPage = data.data ?? {}
+      const allStudents = firstPage.students ?? (Array.isArray(firstPage) ? firstPage : [])
+      const totalPages = Math.ceil(Number(firstPage.total ?? allStudents.length) / STUDENT_FETCH_LIMIT)
+      const remainingPages = await Promise.all(
+        Array.from({ length: Math.max(0, totalPages - 1) }, (_, index) =>
+          studentAPI.getAll({ page: index + 2, limit: STUDENT_FETCH_LIMIT })
+        )
+      )
+      setStudents([
+        ...allStudents,
+        ...remainingPages.flatMap(response => response.data.data?.students ?? []),
+      ])
     } catch { setError('Failed to load students.') }
   }
 
@@ -121,6 +137,12 @@ export default function Parents() {
     p.fullName?.toLowerCase().includes(search.toLowerCase()) ||
     p.email?.toLowerCase().includes(search.toLowerCase())
   )
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const visibleParents = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
 
   return (
     <Layout>
@@ -153,7 +175,7 @@ export default function Parents() {
                   <th>Full Name</th><th>Email</th><th>Phone</th><th>Children</th><th>Actions</th>
                 </tr></thead>
                 <tbody>
-                  {filtered.map(p => {
+                  {visibleParents.map(p => {
                     const children = students.filter(s => s.parentId === p.id)
                     return (
                       <tr key={p.id}>
@@ -194,6 +216,14 @@ export default function Parents() {
                 </tbody>
               </table>
             </div>
+          )}
+          {!loading && filtered.length > 0 && (
+            <Pagination
+              totalItems={filtered.length}
+              currentPage={page}
+              pageSize={PAGE_SIZE}
+              onPageChange={setPage}
+            />
           )}
         </Card>
       </div>

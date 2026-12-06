@@ -1,20 +1,26 @@
 import { useState, useEffect } from 'react'
 import Layout from '../components/Layout'
 import { Card, Button, Input, Select, Modal, Alert, EmptyState, SkeletonTable, PageHeader, Badge, ConfirmModal } from '../components/ui'
+import Pagination from '../components/Pagination'
 import { teacherAPI, userAPI, classAPI } from '../api'
+import { notifySuccess } from '../utils/toast'
 import { Plus, Edit2, Trash2, GraduationCap, Search } from 'lucide-react'
 
 const EMPTY = { tscNo: '', fullName: '', email: '', phone: '', subject: '', classId: '', password: '' }
+const PAGE_SIZE = 20
 
 export default function Teachers() {
   const [teachers, setTeachers] = useState([])
   const [classes, setClasses] = useState([])
+  const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [error, setError] = useState('')
   const [modalError, setModalError] = useState('')
   const [search, setSearch] = useState('')
+  const [classFilter, setClassFilter] = useState('')
+  const [subjectFilter, setSubjectFilter] = useState('')
   const [form, setForm] = useState(EMPTY)
   const [deleteId, setDeleteId] = useState(null)
   const [deleting, setDeleting] = useState(false)
@@ -23,19 +29,30 @@ export default function Teachers() {
     fetchTeachers()
     fetchClasses()
   }, [])
+  useEffect(() => { setPage(1) }, [search, classFilter, subjectFilter])
 
   const fetchTeachers = async () => {
     try {
       setLoading(true)
-      const { data } = await teacherAPI.getAll()
-      setTeachers(data.data?.teachers ?? data.data ?? [])
+      const allTeachers = []
+      let total = 0
+      let pageNumber = 1
+      do {
+        const { data } = await teacherAPI.getAll({ page: pageNumber, limit: 200 })
+        const pageData = data.data ?? {}
+        const records = pageData.teachers ?? (Array.isArray(pageData) ? pageData : [])
+        total = Number(pageData.total ?? records.length)
+        allTeachers.push(...records)
+        pageNumber += 1
+      } while (allTeachers.length < total)
+      setTeachers(allTeachers)
     } catch { setError('Failed to load teachers.') }
     finally { setLoading(false) }
   }
 
   const fetchClasses = async () => {
     try {
-      const { data } = await classAPI.getAll()
+      const { data } = await classAPI.getAll({ limit: 200 })
       setClasses(data.data ?? [])
     } catch { setError('Failed to load classes.') }
   }
@@ -90,22 +107,31 @@ export default function Teachers() {
           classId: form.classId ? Number(form.classId) : undefined,
         })
       }
+      notifySuccess(editingId ? 'Teacher updated successfully.' : 'Teacher added successfully.')
       fetchTeachers(); setShowModal(false)
     } catch (err) { setModalError(err.response?.data?.message ?? 'Failed to save teacher.') }
   }
 
   const handleDelete = async () => {
     setDeleting(true)
-    try { await teacherAPI.delete(deleteId); setDeleteId(null); fetchTeachers() }
+    try { await teacherAPI.delete(deleteId); notifySuccess('Teacher deleted successfully.'); setDeleteId(null); fetchTeachers() }
     catch (err) { setError(err.response?.data?.message ?? 'Failed to delete.'); setDeleteId(null) }
     finally { setDeleting(false) }
   }
 
   const filtered = teachers.filter(t =>
-    t.fullName?.toLowerCase().includes(search.toLowerCase()) ||
-    t.tscNo?.toLowerCase().includes(search.toLowerCase()) ||
-    t.subject?.toLowerCase().includes(search.toLowerCase())
+    (
+      t.fullName?.toLowerCase().includes(search.toLowerCase()) ||
+      t.tscNo?.toLowerCase().includes(search.toLowerCase()) ||
+      t.subject?.toLowerCase().includes(search.toLowerCase())
+    ) &&
+    (!classFilter || String(t.classId ?? t.class?.id ?? '') === classFilter) &&
+    (!subjectFilter || t.subject?.trim() === subjectFilter)
   )
+  const subjects = [...new Set(teachers.map(t => t.subject?.trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+  const hasFilters = Boolean(search || classFilter || subjectFilter)
+  const visibleTeachers = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
   return (
     <Layout>
@@ -116,21 +142,38 @@ export default function Teachers() {
         {error && <Alert type="error" onClose={() => setError('')}>{error}</Alert>}
 
         <Card>
-          <div className="flex items-center gap-3 mb-5">
+          <div className="flex flex-wrap items-end gap-3 mb-5">
             <div className="relative flex-1 max-w-xs">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input className="input-field pl-9" placeholder="Search teachers…" value={search} onChange={e => setSearch(e.target.value)} />
             </div>
+            <Select
+              label="Class"
+              placeholder="All classes"
+              value={classFilter}
+              onChange={e => setClassFilter(e.target.value)}
+              options={classes.map(c => ({
+                value: String(c.id),
+                label: `${c.name} — Grade ${c.grade}${c.stream ? ` (${c.stream})` : ''}`,
+              }))}
+            />
+            <Select
+              label="Subject"
+              placeholder="All subjects"
+              value={subjectFilter}
+              onChange={e => setSubjectFilter(e.target.value)}
+              options={subjects.map(subject => ({ value: subject, label: subject }))}
+            />
           </div>
 
           {loading ? <SkeletonTable rows={5} cols={5} /> : filtered.length === 0 ? (
-            <EmptyState icon={GraduationCap} title="No teachers found" description={search ? 'Try a different search.' : 'Add your first teacher.'} action={!search && <Button onClick={() => openModal()}><Plus className="w-4 h-4" />Add Teacher</Button>} />
+            <EmptyState icon={GraduationCap} title="No teachers found" description={hasFilters ? 'Try changing or clearing your filters.' : 'Add your first teacher.'} action={!hasFilters && <Button onClick={() => openModal()}><Plus className="w-4 h-4" />Add Teacher</Button>} />
           ) : (
             <div className="table-wrapper">
               <table className="data-table">
                 <thead><tr><th>TSC No.</th><th>Full Name</th><th>Email</th><th>Subject</th><th>Class</th><th>Phone</th><th>Actions</th></tr></thead>
                 <tbody>
-                  {filtered.map(t => (
+                  {visibleTeachers.map(t => (
                     <tr key={t.id}>
                       <td><span className="font-mono text-xs bg-surface-100 px-2 py-0.5 rounded">{t.tscNo}</span></td>
                       <td className="font-medium text-slate-800">{t.fullName}</td>
@@ -149,6 +192,14 @@ export default function Teachers() {
                 </tbody>
               </table>
             </div>
+          )}
+          {!loading && filtered.length > 0 && (
+            <Pagination
+              totalItems={filtered.length}
+              currentPage={page}
+              pageSize={PAGE_SIZE}
+              onPageChange={setPage}
+            />
           )}
         </Card>
       </div>

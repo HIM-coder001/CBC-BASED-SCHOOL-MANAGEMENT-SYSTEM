@@ -1,13 +1,16 @@
 import { useState, useEffect } from 'react'
 import Layout from '../components/Layout'
 import { Card, Button, Input, Modal, Alert, EmptyState, SkeletonTable, PageHeader, Badge, ConfirmModal } from '../components/ui'
+import Pagination from '../components/Pagination'
 import { classAPI } from '../api'
 import { Plus, Edit2, Trash2, School } from 'lucide-react'
 
 const EMPTY = { name: '', grade: '', stream: '' }
+const PAGE_SIZE = 20
 
 export default function Classes() {
   const [classes, setClasses] = useState([])
+  const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
@@ -18,9 +21,25 @@ export default function Classes() {
   const [deleting, setDeleting] = useState(false)
 
   useEffect(() => { fetchClasses() }, [])
+  useEffect(() => {
+    const totalPages = Math.max(1, Math.ceil(classes.length / PAGE_SIZE))
+    if (page > totalPages) setPage(totalPages)
+  }, [classes.length, page])
 
   const fetchClasses = async () => {
-    try { setLoading(true); const { data } = await classAPI.getAll(); setClasses(data.data ?? []) }
+    try {
+      setLoading(true)
+      const allClasses = []
+      let pageNumber = 1
+      let pageRecords
+      do {
+        const { data } = await classAPI.getAll({ page: pageNumber, limit: 200 })
+        pageRecords = Array.isArray(data.data) ? data.data : []
+        allClasses.push(...pageRecords)
+        pageNumber += 1
+      } while (pageRecords.length === 200)
+      setClasses(allClasses)
+    }
     catch { setError('Failed to load classes.') }
     finally { setLoading(false) }
   }
@@ -48,6 +67,8 @@ export default function Classes() {
     finally { setDeleting(false) }
   }
 
+  const visibleClasses = classes.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
   return (
     <Layout>
       <div className="space-y-6">
@@ -64,7 +85,7 @@ export default function Classes() {
               <table className="data-table">
                 <thead><tr><th>Class Name</th><th>Grade</th><th>Stream</th><th>Students</th><th>Teachers</th><th>Actions</th></tr></thead>
                 <tbody>
-                  {classes.map(c => (
+                  {visibleClasses.map(c => (
                     <tr key={c.id}>
                       <td className="font-semibold text-slate-800">{c.name}</td>
                       <td><Badge variant="brand">Grade {c.grade}</Badge></td>
@@ -89,6 +110,14 @@ export default function Classes() {
                 </tbody>
               </table>
             </div>
+          )}
+          {!loading && classes.length > 0 && (
+            <Pagination
+              totalItems={classes.length}
+              currentPage={page}
+              pageSize={PAGE_SIZE}
+              onPageChange={setPage}
+            />
           )}
         </Card>
       </div>
