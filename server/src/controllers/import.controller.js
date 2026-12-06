@@ -3,6 +3,11 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
+import {
+  findImportedClass,
+  normalizeImportHeader,
+  normalizeImportedGender,
+} from "../utils/studentImport.js";
 
 const parseSheet = async (buffer) => {
   const workbook = new ExcelJS.Workbook();
@@ -10,7 +15,7 @@ const parseSheet = async (buffer) => {
   const sheet = workbook.worksheets[0];
   const rows = [];
   const headers = [];
-  sheet.getRow(1).eachCell((cell, col) => { headers[col] = String(cell.value ?? "").trim().toLowerCase(); });
+  sheet.getRow(1).eachCell((cell, col) => { headers[col] = normalizeImportHeader(cell.value); });
   sheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) return;
     const obj = {};
@@ -25,15 +30,30 @@ export const importStudents = async (req, res) => {
     if (!req.file) return error(res, "Excel file required", 400);
     const rows = await parseSheet(req.file.buffer);
     const results = { created: 0, errors: [] };
+    const schoolId = req.user.schoolId ?? 1;
+    const classes = await prisma.class.findMany({
+      where: { schoolId },
+      select: { id: true, name: true, grade: true, stream: true },
+    });
 
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
-      const admissionNo = String(r.admissionno ?? r["admission no"] ?? r.admission ?? "").trim();
+      const admissionNo = String(r.admissionnumber ?? r.admissionno ?? r.admission ?? "").trim();
       const fullName = String(r.fullname ?? r.name ?? "").trim();
-      const gender = String(r.gender ?? "M").trim();
+      const gender = normalizeImportedGender(r.gender ?? "M");
       const dob = r.dob ?? r.dateofbirth ?? "2015-01-01";
+      const classValue = r.class ?? r.classname ?? "";
       if (!admissionNo || !fullName) {
         results.errors.push({ row: i + 2, message: "Missing admissionNo or fullName" });
+        continue;
+      }
+      if (!gender) {
+        results.errors.push({ row: i + 2, message: "Gender must be Male, Female, or Other" });
+        continue;
+      }
+      const classMatch = findImportedClass(classValue, classes);
+      if (classMatch.error) {
+        results.errors.push({ row: i + 2, message: classMatch.error });
         continue;
       }
       try {
@@ -44,7 +64,8 @@ export const importStudents = async (req, res) => {
             gender,
             dob: new Date(dob),
             nemisUpi: r.nemisupi ? String(r.nemisupi) : undefined,
-            schoolId: req.user.schoolId ?? 1,
+            ...(classMatch.classId == null ? {} : { classId: classMatch.classId }),
+            schoolId,
           },
         });
         results.created++;
