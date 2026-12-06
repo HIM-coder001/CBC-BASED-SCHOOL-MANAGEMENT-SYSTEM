@@ -48,10 +48,11 @@ export const studentAPI = {
   create: (data) => api.post('/students', data),
   update: (id, data) => api.put(`/students/${id}`, data),
   delete: (id) => api.delete(`/students/${id}`),
+  deleteMany: (ids) => api.delete('/students/bulk-delete', { data: { ids } }),
 }
 
 export const teacherAPI = {
-  getAll: () => api.get('/teachers'),
+  getAll: (params) => api.get('/teachers', { params }),
   getById: (id) => api.get(`/teachers/${id}`),
   create: (data) => api.post('/teachers', data),
   update: (id, data) => api.put(`/teachers/${id}`, data),
@@ -59,7 +60,7 @@ export const teacherAPI = {
 }
 
 export const classAPI = {
-  getAll: () => api.get('/classes'),
+  getAll: (params) => api.get('/classes', { params }),
   getById: (id) => api.get(`/classes/${id}`),
   create: (data) => api.post('/classes', data),
   update: (id, data) => api.put(`/classes/${id}`, data),
@@ -192,6 +193,16 @@ export const importAPI = {
     fd.append('file', file)
     return api.post('/import/teachers', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
   },
+  classes: (file) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return api.post('/import/classes', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
+  },
+  parents: (file) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return api.post('/import/parents', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
+  },
   getJobs: () => api.get('/import/jobs'),
 }
 
@@ -214,6 +225,32 @@ export const timetableAPI = {
   get: (params) => api.get('/timetable', { params }),
   createSlot: (data) => api.post('/timetable', data),
   deleteSlot: (id) => api.delete(`/timetable/${id}`),
+  getSettings: (params) => api.get('/timetable/settings', { params }),
+  saveSettings: (data) => api.put('/timetable/settings', data),
+  saveRequirements: (settingsId, requirements) => api.put(`/timetable/settings/${settingsId}/requirements`, { requirements }),
+  saveAvailability: (settingsId, availability) => api.put(`/timetable/settings/${settingsId}/availability`, { availability }),
+  saveTeacherRules: (settingsId, rules) => api.put(`/timetable/settings/${settingsId}/teacher-rules`, { rules }),
+  saveTeacherSubjects: (teacherId, subjectIds) => api.put(`/timetable/teachers/${teacherId}/subjects`, { subjectIds }),
+  getTeacherSubjects: (teacherId) => api.get(`/timetable/teachers/${teacherId}/subjects`),
+  getRooms: () => api.get('/timetable/rooms'),
+  createRoom: (data) => api.post('/timetable/rooms', data),
+  generate: (data) => api.post('/timetable/generate', data),
+  getGenerationJob: (jobId) => api.get(`/timetable/jobs/${jobId}`),
+  getVersions: (params) => api.get('/timetable/versions', { params }),
+  getVersion: (versionId) => api.get(`/timetable/versions/${versionId}`),
+  publishVersion: (versionId) => api.put(`/timetable/versions/${versionId}/publish`),
+  unpublishVersion: (versionId) => api.put(`/timetable/versions/${versionId}/unpublish`),
+  archiveVersion: (versionId) => api.put(`/timetable/versions/${versionId}/archive`),
+  updateEntry: (versionId, entryId, data) => api.put(`/timetable/versions/${versionId}/entries/${entryId}`, data),
+  compareVersions: (params) => api.get('/timetable/versions/compare', { params }),
+  exportVersion: (versionId) => api.get(`/timetable/versions/${versionId}/export.csv`, { responseType: 'blob' }),
+  getTemplates: () => api.get('/timetable/templates'),
+  createTemplate: (data) => api.post('/timetable/templates', data),
+  applyTemplate: (templateId, settingsId) => api.post(`/timetable/templates/${templateId}/apply`, { settingsId }),
+  deleteTemplate: (templateId) => api.delete(`/timetable/templates/${templateId}`),
+  getSubstitutions: (params) => api.get('/timetable/substitutions', { params }),
+  createSubstitution: (data) => api.post('/timetable/substitutions', data),
+  cancelSubstitution: (id) => api.put(`/timetable/substitutions/${id}/cancel`),
 }
 
 export const transportAPI = {

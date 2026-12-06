@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
 
@@ -101,9 +102,111 @@ export const importTeachers = async (req, res) => {
   }
 };
 
+export const importClasses = async (req, res) => {
+  try {
+    if (!req.file) return error(res, "Excel file required", 400);
+    const rows = await parseSheet(req.file.buffer);
+    const results = { created: 0, errors: [] };
+    const schoolId = req.user.schoolId;
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const name = String(row.name ?? row.classname ?? "").trim();
+      const grade = String(row.grade ?? "").trim();
+      const stream = String(row.stream ?? "").trim();
+      if (!name || !grade) {
+        results.errors.push({ row: i + 2, message: "Missing name or grade" });
+        continue;
+      }
+
+      try {
+        const existing = await prisma.class.findFirst({
+          where: { schoolId, name, grade, stream },
+          select: { id: true },
+        });
+        if (existing) {
+          results.errors.push({ row: i + 2, message: "Class already exists in this school" });
+          continue;
+        }
+
+        await prisma.class.create({
+          data: { name, grade, stream, schoolId },
+        });
+        results.created++;
+      } catch (err) {
+        results.errors.push({ row: i + 2, message: err.message });
+      }
+    }
+
+    await prisma.importJob.create({
+      data: { type: "CLASSES", status: "COMPLETED", errors: results.errors, createdById: req.user.id },
+    });
+    return success(res, results, "Class import completed");
+  } catch (err) {
+    return error(res, err.message);
+  }
+};
+
+export const importParents = async (req, res) => {
+  try {
+    if (!req.file) return error(res, "Excel file required", 400);
+    const rows = await parseSheet(req.file.buffer);
+    const results = { created: 0, errors: [] };
+    const schoolId = req.user.schoolId;
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const fullName = String(row.fullname ?? row.name ?? "").trim();
+      const email = String(row.email ?? "").trim().toLowerCase();
+      const phone = String(row.phone ?? "").trim();
+      const occupation = String(row.occupation ?? "").trim();
+      if (!fullName || !email || !phone) {
+        results.errors.push({ row: i + 2, message: "Missing fullName, email, or phone" });
+        continue;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || phone.length < 7) {
+        results.errors.push({ row: i + 2, message: "Invalid email or phone number" });
+        continue;
+      }
+
+      try {
+        const initialPassword = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), 12);
+        await prisma.$transaction(async (tx) => {
+          const user = await tx.user.create({
+            data: {
+              fullName,
+              email,
+              password: initialPassword,
+              role: "PARENT",
+              schoolId,
+            },
+          });
+          await tx.parent.create({
+            data: { fullName, email, phone, occupation: occupation || null, userId: user.id },
+          });
+        });
+        results.created++;
+      } catch (err) {
+        const message = err.code === "P2002"
+          ? "Email or phone already exists"
+          : err.message;
+        results.errors.push({ row: i + 2, message });
+      }
+    }
+
+    await prisma.importJob.create({
+      data: { type: "PARENTS", status: "COMPLETED", errors: results.errors, createdById: req.user.id },
+    });
+    return success(res, results, "Parent import completed");
+  } catch (err) {
+    return error(res, err.message);
+  }
+};
+
 export const getImportJobs = async (req, res) => {
   try {
     const jobs = await prisma.importJob.findMany({
+      where: { createdBy: { schoolId: req.user.schoolId } },
       orderBy: { createdAt: "desc" },
       take: 20,
       include: { createdBy: { select: { fullName: true } } },

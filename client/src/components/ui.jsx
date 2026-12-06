@@ -1,4 +1,6 @@
-import { X, AlertCircle, CheckCircle, Info, AlertTriangle, Loader2 } from 'lucide-react'
+import { useEffect } from 'react'
+import { X, AlertCircle, Info, AlertTriangle, Loader2 } from 'lucide-react'
+import { notifyError, notifySuccess } from '../utils/toast'
 
 /* ─── Button ─────────────────────────────────────────────────────────────── */
 export function Button({ children, variant = 'primary', size = 'md', className = '', ...props }) {
@@ -112,9 +114,14 @@ export function Modal({ isOpen, onClose, title, children, actions, size = 'md' }
 
 /* ─── Alert ──────────────────────────────────────────────────────────────── */
 export function Alert({ type = 'info', children, onClose }) {
+  useEffect(() => {
+    if (type === 'success') notifySuccess(children, { onClose })
+    if (type === 'error') notifyError(children, { onClose })
+  }, [children, onClose, type])
+
+  if (type === 'success' || type === 'error') return null
+
   const cfg = {
-    success: { cls: 'bg-emerald-50 border-emerald-200 text-emerald-800', Icon: CheckCircle },
-    error:   { cls: 'bg-red-50 border-red-200 text-red-800',             Icon: AlertCircle },
     warning: { cls: 'bg-amber-50 border-amber-200 text-amber-800',       Icon: AlertTriangle },
     info:    { cls: 'bg-blue-50 border-blue-200 text-blue-800',          Icon: Info },
   }
