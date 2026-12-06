@@ -47,7 +47,7 @@ export default function Dashboard() {
           attendanceAPI.getReport({}),
         ])
         setStats({
-          students: s.data.data?.students?.length ?? s.data.data?.length ?? 0,
+          students: s.data.data?.total ?? s.data.data?.students?.length ?? s.data.data?.length ?? 0,
           teachers: t.data.data?.teachers?.length ?? t.data.data?.length ?? 0,
           classes:  c.data.data?.length ?? 0,
         })
