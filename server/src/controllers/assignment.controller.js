@@ -3,6 +3,7 @@ import { success, error } from "../utils/response.js";
 import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs";
+import { SAFE_USER_SELECT } from "../utils/session.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -11,12 +12,17 @@ export const createAssignment = async (req, res) => {
   try {
     const { title, description, dueDate, term, teacherId, classId } = req.body;
 
-    // Verify class belongs to this school
     const cls = await prisma.class.findUnique({ where: { id: Number(classId) } });
     if (!cls || cls.schoolId !== req.user.schoolId) {
       return error(res, "Class not found", 404);
     }
-    const teacher = await prisma.teacher.findUnique({ where: { id: Number(teacherId) } });
+
+    if (req.user.role !== "TEACHER" && !teacherId) {
+      return error(res, "Teacher is required", 400);
+    }
+    const teacher = req.user.role === "TEACHER"
+      ? await prisma.teacher.findUnique({ where: { userId: Number(req.user.id) } })
+      : await prisma.teacher.findUnique({ where: { id: Number(teacherId) } });
     if (!teacher || teacher.schoolId !== req.user.schoolId) {
       return error(res, "Teacher not found", 404);
     }
@@ -27,11 +33,11 @@ export const createAssignment = async (req, res) => {
         description,
         dueDate: new Date(dueDate),
         term,
-        teacherId: Number(teacherId),
+        teacherId: teacher.id,
         classId: Number(classId),
       },
       include: {
-        teacher: { include: { user: true } },
+        teacher: { include: { user: { select: SAFE_USER_SELECT } } },
         class: true,
       },
     });
@@ -67,7 +73,7 @@ export const getAssignments = async (req, res) => {
     const assignments = await prisma.assignment.findMany({
       where: whereClause,
       include: {
-        teacher: { include: { user: true } },
+        teacher: { include: { user: { select: SAFE_USER_SELECT } } },
         class: true,
         students: true,
       },
@@ -105,7 +111,7 @@ export const getStudentAssignments = async (req, res) => {
       include: {
         assignment: {
           include: {
-            teacher: { include: { user: true } },
+            teacher: { include: { user: { select: SAFE_USER_SELECT } } },
             class: true,
           },
         },
@@ -240,7 +246,7 @@ export const updateAssignment = async (req, res) => {
         ...(term && { term }),
       },
       include: {
-        teacher: { include: { user: true } },
+        teacher: { include: { user: { select: SAFE_USER_SELECT } } },
         class: true,
       },
     });

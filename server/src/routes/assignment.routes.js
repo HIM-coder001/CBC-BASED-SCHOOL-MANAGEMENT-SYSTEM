@@ -12,7 +12,7 @@ import { upload } from "../middleware/upload.middleware.js";
 const router = express.Router();
 
 router.post("/",                              protect, authorize("ADMIN", "TEACHER"), validate(schemas.createAssignment), createAssignment);
-router.get("/",                               protect, validateQuery(schemas.assignmentsQuery), getAssignments);
+router.get("/",                               protect, authorize("ADMIN", "TEACHER"), validateQuery(schemas.assignmentsQuery), getAssignments);
 router.get("/student/:studentId",             protect, validateParams(schemas.studentIdParams), getStudentAssignments);
 router.get("/:assignmentId/submissions/:studentId/file", protect,
   authorize("ADMIN", "TEACHER", "STUDENT", "PARENT"),
