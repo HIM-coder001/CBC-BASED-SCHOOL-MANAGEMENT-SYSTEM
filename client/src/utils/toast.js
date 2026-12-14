@@ -2,15 +2,12 @@ import { toast } from 'react-toastify'
 
 function toastOptions(type, message, options) {
   const toastId = typeof message === 'string' ? `${type}-${message}` : undefined
-  const colors = type === 'success'
-    ? { backgroundColor: '#15803d', progressColor: '#bbf7d0' }
-    : { backgroundColor: '#b91c1c', progressColor: '#fecaca' }
 
   return {
     ...options,
     toastId: options.toastId ?? toastId,
-    style: { backgroundColor: colors.backgroundColor, color: '#fff' },
-    progressStyle: { backgroundColor: colors.progressColor },
+    className: options.className ?? `app-toast app-toast--${type}`,
+    progressClassName: options.progressClassName ?? `app-toast__progress app-toast__progress--${type}`,
   }
 }
 

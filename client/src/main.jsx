@@ -10,7 +10,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <App />
     <ToastContainer
       position="top-right"
-      autoClose={4000}
+      theme="light"
+      autoClose={4500}
       newestOnTop
       closeOnClick
       pauseOnFocusLoss

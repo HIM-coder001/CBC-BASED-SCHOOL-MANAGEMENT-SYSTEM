@@ -42,7 +42,7 @@ export function Input({ label, error, required, hint, className = '', ...props }
           {label}{required && <span className="text-red-500 ml-0.5">*</span>}
         </label>
       )}
-      <input className={`input-field ${error ? 'border-red-400 focus:ring-red-400' : ''} ${className}`} {...props} />
+      <input className={`input-field ${error ? 'border-red-400 focus:ring-red-400' : ''} ${className}`} required={required} {...props} />
       {hint && !error && <p className="text-xs text-slate-400">{hint}</p>}
       {error && <p className="text-xs text-red-500 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{error}</p>}
     </div>
@@ -50,7 +50,7 @@ export function Input({ label, error, required, hint, className = '', ...props }
 }
 
 /* ─── Select ─────────────────────────────────────────────────────────────── */
-export function Select({ label, options = [], error, required, placeholder = 'Select…', className = '', ...props }) {
+export function Select({ label, options = [], error, required, placeholder = 'Select…', className = '', hint, ...props }) {
   return (
     <div className="space-y-1.5">
       {label && (
@@ -58,12 +58,13 @@ export function Select({ label, options = [], error, required, placeholder = 'Se
           {label}{required && <span className="text-red-500 ml-0.5">*</span>}
         </label>
       )}
-      <select className={`input-field ${error ? 'border-red-400' : ''} ${className}`} {...props}>
+      <select className={`input-field ${error ? 'border-red-400' : ''} ${className}`} required={required} {...props}>
         <option value="">{placeholder}</option>
         {options.map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>
         ))}
       </select>
+      {hint && !error && <p className="text-xs text-slate-400">{hint}</p>}
       {error && <p className="text-xs text-red-500">{error}</p>}
     </div>
   )
@@ -78,7 +79,7 @@ export function TextArea({ label, error, required, className = '', ...props }) {
           {label}{required && <span className="text-red-500 ml-0.5">*</span>}
         </label>
       )}
-      <textarea className={`input-field resize-y min-h-[80px] ${error ? 'border-red-400' : ''} ${className}`} {...props} />
+      <textarea className={`input-field resize-y min-h-[80px] ${error ? 'border-red-400' : ''} ${className}`} required={required} {...props} />
       {error && <p className="text-xs text-red-500">{error}</p>}
     </div>
   )
@@ -232,7 +233,7 @@ export function PageHeader({ title, subtitle, actions }) {
 }
 
 /* ─── ConfirmModal ───────────────────────────────────────────────────────── */
-export function ConfirmModal({ isOpen, onClose, onConfirm, title = 'Are you sure?', message, confirmLabel = 'Delete', loading = false }) {
+export function ConfirmModal({ isOpen, onClose, onConfirm, title = 'Are you sure?', message, confirmLabel = 'Delete', loading = false, loadingLabel = 'Deleting…' }) {
   return (
     <Modal
       isOpen={isOpen}
@@ -242,7 +243,7 @@ export function ConfirmModal({ isOpen, onClose, onConfirm, title = 'Are you sure
       actions={[
         <Button key="c" variant="secondary" onClick={onClose} disabled={loading}>Cancel</Button>,
         <Button key="d" variant="danger"    onClick={onConfirm} disabled={loading}>
-          {loading ? 'Deleting…' : confirmLabel}
+          {loading ? loadingLabel : confirmLabel}
         </Button>,
       ]}
     >
