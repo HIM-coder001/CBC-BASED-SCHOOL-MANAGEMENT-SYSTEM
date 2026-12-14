@@ -1,6 +1,7 @@
 import express from "express";
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
+import { SAFE_USER_SELECT } from "../utils/session.js";
 import { protect } from "../middleware/auth.middleware.js";
 import { validate, validateParams, schemas } from "../middleware/validate.js";
 
@@ -38,7 +39,7 @@ router.put("/:id/read", protect, validateParams(schemas.messageIdParams), async 
   try {
     const msg = await prisma.message.findUnique({
       where: { id: Number(req.params.id) },
-      include: { sender: true, recipient: true },
+      include: { sender: { select: SAFE_USER_SELECT }, recipient: { select: SAFE_USER_SELECT } },
     });
     if (
       !msg ||
@@ -50,8 +51,8 @@ router.put("/:id/read", protect, validateParams(schemas.messageIdParams), async 
     }
     if (
       req.user.role === "ADMIN" &&
-      msg.sender?.schoolId !== req.user.schoolId &&
-      msg.recipient?.schoolId !== req.user.schoolId
+      (msg.sender?.schoolId !== req.user.schoolId ||
+        msg.recipient?.schoolId !== req.user.schoolId)
     ) {
       return error(res, "Message not found", 404);
     }
