@@ -1,10 +1,12 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
+import { SAFE_USER_SELECT } from "../utils/session.js";
+import { buildParentWhere } from "../utils/directoryQuery.js";
 
 const findAuthorizedParent = async (parentId, req) => {
   const parent = await prisma.parent.findUnique({
     where: { id: Number(parentId) },
-    include: { user: true, students: true },
+    include: { user: { select: SAFE_USER_SELECT }, students: { where: { schoolId: req.user.schoolId } } },
   });
 
   if (!parent || parent.user?.schoolId !== req.user.schoolId) return null;
@@ -13,15 +15,32 @@ const findAuthorizedParent = async (parentId, req) => {
   return null;
 };
 
-// GET ALL PARENTS (for admin dropdowns)
+// GET ALL PARENTS (paginated admin directory and dropdown source)
 export const getAllParents = async (req, res) => {
   try {
-    const parents = await prisma.parent.findMany({
-      where: { user: { schoolId: req.user.schoolId } },
-      include: { user: true, students: true },
-      orderBy: { fullName: "asc" },
-    });
-    return success(res, parents, "Parents fetched successfully");
+    const query = req.validated?.query ?? req.query;
+    const { search, linked } = query;
+    const { skip, take, page, limit } = req.pagination;
+    const schoolId = req.user.schoolId;
+    const where = buildParentWhere({ schoolId, search, linked });
+
+    const [parents, total] = await Promise.all([
+      prisma.parent.findMany({
+        where,
+        include: {
+          user: { select: SAFE_USER_SELECT },
+          students: {
+            where: { schoolId },
+            include: { class: true },
+          },
+        },
+        orderBy: { fullName: "asc" },
+        skip,
+        take,
+      }),
+      prisma.parent.count({ where }),
+    ]);
+    return success(res, { parents, total, page, limit }, "Parents fetched successfully");
   } catch (err) {
     return error(res, err.message);
   }
@@ -55,11 +74,12 @@ export const createParent = async (req, res) => {
       },
       include: {
         students: {
+          where: { schoolId: req.user.schoolId },
           include: {
             class: true,
           },
         },
-        user: true,
+        user: { select: SAFE_USER_SELECT },
       },
     });
 
@@ -82,8 +102,8 @@ export const getParentDetails = async (req, res) => {
     const parent = await prisma.parent.findUnique({
       where: { id: Number(id) },
       include: {
-        students: { include: { class: true, user: true } },
-        user: true,
+        students: { where: { schoolId: req.user.schoolId }, include: { class: true, user: { select: SAFE_USER_SELECT } } },
+        user: { select: SAFE_USER_SELECT },
       },
     });
 
@@ -108,6 +128,7 @@ export const getChildrenGrades = async (req, res) => {
       where: { id: Number(parentId) },
       include: {
         students: {
+          where: { schoolId: req.user.schoolId },
           include: {
             reportCards: {
               orderBy: { createdAt: "desc" },
@@ -116,17 +137,7 @@ export const getChildrenGrades = async (req, res) => {
             assessments: {
               orderBy: { createdAt: "desc" },
               take: 10,
-              include: {
-                subStrand: {
-                  include: {
-                    strand: {
-                      include: {
-                        learningArea: true,
-                      },
-                    },
-                  },
-                },
-              },
+              include: { learningArea: true },
             },
           },
         },
@@ -153,6 +164,7 @@ export const getChildrenReportCards = async (req, res) => {
       where: { id: Number(parentId) },
       include: {
         students: {
+          where: { schoolId: req.user.schoolId },
           include: {
             reportCards: { orderBy: [{ year: "desc" }, { term: "desc" }] },
           },
@@ -177,7 +189,7 @@ export const getChildrenAttendance = async (req, res) => {
     const parent = await prisma.parent.findUnique({
       where: { id: Number(parentId) },
       include: {
-        students: true,
+        students: { where: { schoolId: req.user.schoolId } },
       },
     });
 
@@ -246,7 +258,7 @@ export const getChildrenAssignments = async (req, res) => {
     const parent = await prisma.parent.findUnique({
       where: { id: Number(parentId) },
       include: {
-        students: true,
+        students: { where: { schoolId: req.user.schoolId } },
       },
     });
 
@@ -273,7 +285,7 @@ export const getChildrenAssignments = async (req, res) => {
           include: {
             teacher: {
               include: {
-                user: true,
+                user: { select: SAFE_USER_SELECT },
               },
             },
             class: true,
@@ -318,7 +330,7 @@ export const sendMessageToTeacher = async (req, res) => {
         recipientId: teacher.userId,   // ← User.id, not Teacher.id
         messageType: "INQUIRY",
       },
-      include: { sender: true, recipient: true },
+      include: { sender: { select: SAFE_USER_SELECT }, recipient: { select: SAFE_USER_SELECT } },
     });
 
     return success(res, message, "Message sent successfully");
@@ -344,8 +356,8 @@ export const getMessages = async (req, res) => {
         ],
       },
       include: {
-        sender: true,
-        recipient: true,
+        sender: { select: SAFE_USER_SELECT },
+        recipient: { select: SAFE_USER_SELECT },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -363,7 +375,7 @@ export const markMessageAsRead = async (req, res) => {
 
     const message = await prisma.message.findUnique({
       where: { id: Number(id) },
-      include: { sender: true, recipient: true },
+      include: { sender: { select: SAFE_USER_SELECT }, recipient: { select: SAFE_USER_SELECT } },
     });
     if (
       !message ||
@@ -375,7 +387,7 @@ export const markMessageAsRead = async (req, res) => {
     }
     if (req.user.role === "ADMIN") {
       if (
-        message.sender?.schoolId !== req.user.schoolId &&
+        message.sender?.schoolId !== req.user.schoolId ||
         message.recipient?.schoolId !== req.user.schoolId
       ) {
         return error(res, "Message not found", 404);
@@ -389,8 +401,8 @@ export const markMessageAsRead = async (req, res) => {
         readAt: new Date(),
       },
       include: {
-        sender: true,
-        recipient: true,
+        sender: { select: SAFE_USER_SELECT },
+        recipient: { select: SAFE_USER_SELECT },
       },
     });
 
@@ -408,21 +420,81 @@ export const updateParent = async (req, res) => {
     const authorizedParent = await findAuthorizedParent(id, req);
     if (!authorizedParent) return error(res, "Parent not found", 404);
 
-    const updated = await prisma.parent.update({
+    const userChanges = {};
+    if (fullName && fullName !== authorizedParent.user?.fullName) userChanges.fullName = fullName;
+    if (email && email !== authorizedParent.user?.email) userChanges.email = email;
+
+    const operations = [];
+    if (Object.keys(userChanges).length > 0) {
+      operations.push(prisma.user.update({
+        where: { id: authorizedParent.userId },
+        data: userChanges,
+      }));
+    }
+    operations.push(prisma.parent.update({
       where: { id: Number(id) },
       data: {
         ...(fullName && { fullName }),
         ...(email && { email }),
         ...(phone && { phone }),
-        ...(occupation && { occupation }),
+        ...(occupation !== undefined ? { occupation: occupation || null } : {}),
       },
       include: {
-        students: true,
-        user: true,
+        students: { where: { schoolId: req.user.schoolId } },
+        user: { select: SAFE_USER_SELECT },
       },
-    });
+    }));
+
+    const results = await prisma.$transaction(operations);
+    const updated = results[results.length - 1];
 
     return success(res, updated, "Parent updated successfully");
+  } catch (err) {
+    if (err.code === "P2002") return error(res, "Email already exists", 400);
+    if (err.code === "P2025") return error(res, "Parent not found", 404);
+    return error(res, err.message);
+  }
+};
+
+// LINK / UNLINK STUDENTS FOR A PARENT
+export const linkParentStudents = async (req, res) => {
+  try {
+    const parentId = Number(req.params.id);
+    const authorizedParent = await findAuthorizedParent(parentId, req);
+    if (!authorizedParent) return error(res, "Parent not found", 404);
+
+    const schoolId = req.user.schoolId;
+    const studentIds = [...new Set((req.body.studentIds ?? []).map(Number))];
+
+    if (studentIds.length > 0) {
+      const students = await prisma.student.findMany({
+        where: { id: { in: studentIds }, schoolId },
+        select: { id: true, parentId: true },
+      });
+      if (students.length !== studentIds.length) {
+        return error(res, "One or more selected students were not found in this school", 400);
+      }
+      const conflict = students.find(student => student.parentId && student.parentId !== parentId);
+      if (conflict) {
+        return error(res, "One or more selected students are already linked to another parent", 409);
+      }
+    }
+
+    const operations = [
+      prisma.student.updateMany({
+        where: { schoolId, parentId },
+        data: { parentId: null },
+      }),
+    ];
+    if (studentIds.length > 0) {
+      operations.push(prisma.student.updateMany({
+        where: { schoolId, id: { in: studentIds } },
+        data: { parentId },
+      }));
+    }
+
+    await prisma.$transaction(operations);
+    return success(res, null, "Student links updated successfully");
   } catch (err) {
     return error(res, err.message);
   }
@@ -435,8 +507,8 @@ export const getParentByUserId = async (req, res) => {
     const parent = await prisma.parent.findUnique({
       where: { userId: Number(userId) },
       include: {
-        students: { include: { class: true, user: true } },
-        user: true,
+        students: { where: { schoolId: req.user.schoolId }, include: { class: true, user: { select: SAFE_USER_SELECT } } },
+        user: { select: SAFE_USER_SELECT },
       },
     });
     if (!parent || parent.user?.schoolId !== req.user.schoolId) {
@@ -455,12 +527,15 @@ export const deleteParent = async (req, res) => {
     const authorizedParent = await findAuthorizedParent(id, req);
     if (!authorizedParent) return error(res, "Parent not found", 404);
 
-    await prisma.parent.delete({
-      where: { id: Number(id) },
-    });
+    await prisma.$transaction([
+      prisma.student.updateMany({ where: { parentId: Number(id), schoolId: req.user.schoolId }, data: { parentId: null } }),
+      prisma.parent.delete({ where: { id: Number(id) } }),
+    ]);
 
     return success(res, null, "Parent deleted successfully");
   } catch (err) {
+    if (err.code === "P2025") return error(res, "Parent not found", 404);
+    if (err.code === "P2003") return error(res, "Parent is linked to other records and cannot be deleted", 400);
     return error(res, err.message);
   }
 };
