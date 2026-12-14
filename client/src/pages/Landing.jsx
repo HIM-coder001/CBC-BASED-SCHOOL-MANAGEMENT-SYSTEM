@@ -6,25 +6,32 @@ import {
   Users, GraduationCap, DollarSign, BarChart3, CalendarCheck,
   FileText, Award, MessageSquare, Shield, BookOpen, ChevronDown,
   CheckCircle, ArrowRight, Bus, Settings,
-  Twitter, Linkedin, Facebook, Mail, Phone, MapPin,
-  Star, Zap, Globe, Lock,
+  Mail, MapPin, Zap, Globe, Menu, X,
 } from 'lucide-react'
+
+const NAV_LINKS = [
+  { label: 'Features', href: '#features' },
+  { label: 'How it works', href: '#how-it-works' },
+  { label: 'Pricing', href: '#pricing' },
+  { label: 'FAQ', href: '#faq' },
+  { label: 'Contact', href: '#contact' },
+]
 
 /* ── FEATURES ──────────────────────────────────────────────────────────── */
 const FEATURES = [
-  { Icon: Users,         color: 'bg-brand-100 text-brand-600',   title: 'Student Management',          desc: 'Enroll, track, and manage every learner from admission to graduation with full CBC profile support.' },
-  { Icon: Award,         color: 'bg-brand-100 text-brand-600', title: 'Assessments & Report Cards',  desc: 'EE/ME/AE/BE strand scoring, competency levels, and auto-generated CBC report cards with PDF export.' },
-  { Icon: BarChart3,     color: 'bg-brand-100 text-brand-600', title: 'Gradebooks & Report Cards',   desc: 'Visualize performance across strands, terms, and classes. Spot at-risk learners before they fall behind.' },
-  { Icon: DollarSign,    color: 'bg-emerald-100 text-emerald-600', title: 'Fee Management & Invoicing', desc: 'Set fee structures per grade and term. M-Pesa STK Push and Paybill. Auto invoices and defaulter alerts.' },
+  { Icon: Users,         color: 'bg-brand-100 text-brand-600',   title: 'Student Management',          desc: 'Enroll, track, and manage every learner from admission onward with full CBC profile support.' },
+  { Icon: Award,         color: 'bg-brand-100 text-brand-600', title: 'Assessments & Report Cards',  desc: 'KJSEA EE1–BE2 learning-area scoring, competency levels, and auto-generated CBC report cards with PDF export.' },
+  { Icon: BarChart3,     color: 'bg-brand-100 text-brand-600', title: 'Analytics & Insights',        desc: 'Visualise performance across learning areas, terms, and classes. Spot at-risk learners before they fall behind.' },
+  { Icon: DollarSign,    color: 'bg-emerald-100 text-emerald-600', title: 'Fee Management & Invoicing', desc: 'Set fee structures per grade and term, record M-Pesa payments, and generate invoices and defaulter lists.' },
   { Icon: CalendarCheck, color: 'bg-amber-100  text-amber-600',  title: 'Timetable & Room Scheduling', desc: 'Build conflict-free weekly timetables. Assign teachers, subjects, and rooms across all classes.' },
   { Icon: MessageSquare, color: 'bg-rose-100   text-rose-600',   title: 'Parent-Teacher Communication', desc: 'Secure in-app messaging, absence SMS alerts, and a dedicated parent portal for real-time visibility.' },
 ]
 
 /* ── STEPS ─────────────────────────────────────────────────────────────── */
 const STEPS = [
-  { n: 1, title: 'Import Or Quick Setup',       desc: 'Upload students, teachers, and classes via Excel or fill in our guided setup wizard. Your school is live in minutes, not days.' },
-  { n: 2, title: 'Super-Exciting New Dashboard', desc: 'The EduLink dashboard puts every metric: attendance, fees, and assessments on a single screen updated in real time.' },
-  { n: 3, title: 'Get Your Best Reports',        desc: 'Generate CBC report cards, NEMIS exports, fee statements, and attendance summaries with a single click.' },
+  { n: 1, title: 'Set up your school',          desc: 'Add your school details, academic year and terms, then import students, teachers, classes and parents from Excel or enter them manually.' },
+  { n: 2, title: 'Run daily operations',        desc: 'Mark attendance, record CBC assessments, track fees, and keep staff, learners and parents connected from one dashboard.' },
+  { n: 3, title: 'Generate reports & exports',  desc: 'Produce CBC report cards, fee statements, attendance summaries, and NEMIS JSON exports in a few clicks.' },
 ]
 
 /* ── ROLES ─────────────────────────────────────────────────────────────── */
@@ -39,13 +46,13 @@ const ROLES = {
     headline: 'Teacher: everything to teach and report',
     desc: 'Record CBC assessments, manage assignments, track competencies, and communicate with parents. All in one workflow.',
     stats: [{ label: 'My Classes', val: '4' }, { label: 'Pending Reports', val: '12' }],
-    features: ['Mark attendance per class or student', 'Record EE/ME/AE/BE strand scores', 'Create and grade assignments with feedback', 'Generate learner profiles per term', 'Submit TPAD performance appraisals'],
+    features: ['Mark attendance per class or student', 'Record KJSEA EE1–BE2 levels per learning area', 'Create and grade assignments with feedback', 'Generate learner profiles per term', 'Submit TPAD performance appraisals'],
   },
   Student: {
     headline: 'Student: always in the loop',
     desc: 'View your assignments, competency progress, attendance record, and CBC report cards from any device.',
     stats: [{ label: 'Assignments Due', val: '3' }, { label: 'Attendance', val: '96%' }],
-    features: ['Submit assignments via text or file upload', 'View EE/ME/AE/BE competency levels', 'Download personal CBC report cards', 'Track your attendance record by term', 'View class timetable'],
+    features: ['Submit assignments via text or file upload', 'View KJSEA EE1–BE2 levels per learning area', 'Download personal CBC report cards', 'Track your attendance record by term', 'View class timetable'],
   },
   Parent: {
     headline: 'Parent: your child, your dashboard',
@@ -55,59 +62,88 @@ const ROLES = {
   },
 }
 
-/* ── TESTIMONIALS ──────────────────────────────────────────────────────── */
-const TESTIMONIALS = [
-  { name: 'Mrs. Grace Wanjiku', role: 'Head Teacher, Westlands Primary', quote: 'EduLink transformed how we handle CBC assessments. Report cards that used to take 3 days now generate in minutes. Our teachers finally have time to teach.' },
-  { name: 'Mr. David Omondi',   role: 'Director, Kisumu Academy',        quote: 'The M-Pesa integration alone was worth it. Parents pay instantly, our accounts team has zero manual reconciliation, and defaulter reports run themselves.' },
-  { name: 'Mrs. Faith Kamau',   role: 'Parent, Kiambu Junior School',    quote: 'I can see my daughter\'s attendance, grades, and assignments from my phone any time. When she was absent I got an SMS within minutes. That\'s real care.' },
-]
-
 /* ── PRICING ───────────────────────────────────────────────────────────── */
 const PRICING = [
   {
-    name: 'EduKit',
-    price: '$1.50',
-    period: '/student/month',
-    desc: 'Perfect for smaller schools getting started with CBC management.',
-    features: ['Up to 200 students', 'CBC assessment & report cards', 'Attendance tracking', 'Parent portal', 'M-Pesa payments', 'Email support'],
-    cta: 'Get started',
+    name: 'Msingi',
+    price: 'KES 12,000',
+    period: '/term',
+    desc: 'Core CBC operations for smaller schools — up to 250 learners.',
+    features: [
+      'Up to 250 learners',
+      'Student, teacher, class & parent records',
+      'Attendance, assignments & CBC report cards',
+      'Parent portal & manual fee statements',
+      'Excel imports & basic analytics',
+      'Email support',
+    ],
+    cta: 'Start 14-day Shule trial',
     highlight: false,
   },
   {
-    name: 'Enterprise',
-    price: '$2.80',
-    period: '/student/month',
-    desc: 'For growing schools that need the full platform and priority support.',
-    features: ['Unlimited students', 'Everything in EduKit', 'NEMIS export', 'TPAD submissions', 'Timetable builder', 'SMS/WhatsApp alerts', 'Transport management', 'Library & exam management', 'Priority support'],
-    cta: 'Start free trial',
+    name: 'Shule',
+    price: 'KES 28,000',
+    period: '/term',
+    desc: 'Full operations for growing schools — up to 800 learners.',
+    features: [
+      'Up to 800 learners',
+      'Everything in Msingi',
+      'M-Pesa STK Push & Paybill reconciliation',
+      'Invoices, defaulters & receipts',
+      'Timetable generation & downloads',
+      'Exams, NEMIS exports, TPAD & messaging',
+      'Library, discipline & transport',
+      'Priority support',
+    ],
+    cta: 'Start 14-day Shule trial',
     highlight: true,
   },
   {
-    name: 'Custom',
-    price: 'Custom',
-    period: 'pricing',
-    desc: 'Multi-school networks, county governments, and large institutions.',
-    features: ['Multiple school campuses', 'Custom branding & domain', 'Dedicated account manager', 'On-site training', 'API access', 'SLA guarantee'],
+    name: 'Taasisi',
+    price: 'KES 55,000',
+    period: '/term',
+    desc: 'Multi-campus groups and large institutions — 800+ learners.',
+    features: [
+      '800+ learners & multi-campus',
+      'Everything in Shule',
+      'Custom branding & domain',
+      'Advanced analytics & audit logs',
+      'API access & integrations',
+      'Data migration, onboarding & training',
+      'Dedicated support & SLA',
+    ],
     cta: 'Contact sales',
     highlight: false,
+    contact: true,
   },
 ]
 
 /* ── FAQ ───────────────────────────────────────────────────────────────── */
 const FAQ = [
-  { q: 'How long does it take to set up EduLink for my school?',       a: 'Most schools are live within one day. Import your existing data via Excel or fill in the guided setup. No technical skills required.' },
-  { q: "Is EduLink aligned with Kenya's CBC curriculum?", a: 'Yes, built from the ground up for CBC. All learning areas, strands, sub-strands, and EE/ME/AE/BE rubrics are pre-loaded.' },
-  { q: 'Can parents pay fees directly through EduLink?',                a: 'Yes. Parents pay via M-Pesa STK Push (prompt sent to their phone) or Paybill. Payments reconcile automatically with the invoicing module.' },
-  { q: 'Does EduLink integrate with the NEMIS portal?',                 a: 'EduLink generates student and teacher UPI exports in the exact CSV format required by the Ministry of Education NEMIS portal.' },
-  { q: 'Is EduLink Cloud delivering quality school management software?', a: 'EduLink is actively developed and deployed in Kenyan schools. We release improvements continuously based on direct school feedback.' },
+  { q: 'How long does it take to set up EDU LINK for my school?',       a: 'Setup is guided: add your school details and academic term dates, then import students, teachers, classes, and parents from Excel or enter them manually. No technical skills are required.' },
+  { q: "Is EDU LINK aligned with Kenya's CBC curriculum?", a: 'Yes, built from the ground up for CBC. All learning areas and the eight-level KJSEA EE1–BE2 grading scale are built in.' },
+  { q: 'How does subscription billing work?', a: "EDU LINK is billed per school term in Kenyan shillings, aligned to your school's actual academic term dates. Choose Msingi (KES 12,000/term, up to 250 learners), Shule (KES 28,000/term, up to 800 learners), or Taasisi (KES 55,000/term, 800+ learners and multi-campus). Every new school starts with a 14-day Shule trial, and renewing early extends your existing coverage." },
+  { q: 'What happens when my subscription expires?', a: 'You get a 7-day read-only grace period where you can view your data but cannot make changes. After that, access to the school workspace is locked until you recharge. Administrators can still sign in to pay and restore access immediately.' },
+  { q: 'Can I add more students than my plan allows?', a: 'No. Each plan has a learner cap (250 for Msingi, 800 for Shule, and no cap for Taasisi). Adding or importing students beyond the cap is blocked until you upgrade. Your existing learner records are always retained.' },
+  { q: 'Can parents pay fees directly through EDU LINK?',                a: 'Yes, on the Shule and Taasisi plans. Parents pay via M-Pesa STK Push (prompt sent to their phone) or Paybill, and payments reconcile automatically with the invoicing module. Msingi supports manual fee records, statements and payment history.' },
+  { q: 'Does EDU LINK integrate with the NEMIS portal?',                 a: 'EDU LINK stores UPI numbers and can export a JSON file of student and teacher records. It is not a live NEMIS portal connection.' },
+  { q: "Is my school's data private from other schools?",               a: "Yes. Each school's records are stored and accessed separately, so users only see data belonging to their own school." },
 ]
 
 /* ── FOOTER LINKS ──────────────────────────────────────────────────────── */
 const FOOTER = {
-  Product:  ['Features', 'Pricing', 'Changelog', 'Roadmap'],
-  Company:  ['About', 'Blog', 'Careers', 'Press'],
-  Support:  ['Help Center', 'Contact', 'Status', 'Privacy'],
-  Legal:    ['Terms', 'Privacy Policy', 'Cookie Policy', 'GDPR'],
+  Product: [
+    { label: 'Features', href: '#features' },
+    { label: 'How it works', href: '#how-it-works' },
+    { label: 'Pricing', href: '#pricing' },
+    { label: 'FAQ', href: '#faq' },
+  ],
+  'Get started': [
+    { label: 'Create school', to: '/register' },
+    { label: 'Sign in', to: '/login' },
+    { label: 'Contact sales', href: 'mailto:hello@edulink.ke?subject=EDU%20LINK%20enquiry' },
+    { label: 'Email support', href: 'mailto:hello@edulink.ke' },
+  ],
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -116,6 +152,7 @@ const FOOTER = {
 export default function Landing() {
   const [activeRole, setActiveRole]   = useState('Admin')
   const [openFaq, setOpenFaq]         = useState(null)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const role = ROLES[activeRole]
 
   return (
@@ -127,9 +164,9 @@ export default function Landing() {
           <EduLinkLogo size={32} />
 
           <div className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
-            {['Features', 'How it works', 'Pricing', 'Resources', 'Contact Us'].map(l => (
-              <a key={l} href={`#${l.toLowerCase().replace(/ /g,'-')}`}
-                className="hover:text-brand-600 transition-colors">{l}</a>
+            {NAV_LINKS.map(({ label, href }) => (
+              <a key={label} href={href}
+                className="hover:text-brand-600 transition-colors">{label}</a>
             ))}
           </div>
 
@@ -141,8 +178,42 @@ export default function Landing() {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition-all">
               Create school
             </Link>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(open => !open)}
+              className="md:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-brand-600 transition-colors"
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="landing-mobile-menu"
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
         </div>
+
+        {mobileMenuOpen && (
+          <div id="landing-mobile-menu" className="md:hidden border-t border-slate-100 bg-white px-4 sm:px-6 py-4 shadow-lg">
+            <div className="flex flex-col gap-1">
+              {NAV_LINKS.map(({ label, href }) => (
+                <a
+                  key={label}
+                  href={href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-brand-600 transition-colors"
+                >
+                  {label}
+                </a>
+              ))}
+              <Link
+                to="/login"
+                onClick={() => setMobileMenuOpen(false)}
+                className="mt-2 rounded-lg border border-slate-200 px-3 py-2.5 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors sm:hidden"
+              >
+                Sign in
+              </Link>
+            </div>
+          </div>
+        )}
       </nav>
 
       {/* ══ HERO ═════════════════════════════════════════════════════════ */}
@@ -157,34 +228,34 @@ export default function Landing() {
             {/* Left : text */}
             <div>
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-100 border border-brand-200 mb-6">
-                <span className="w-1.5 h-1.5 rounded-full bg-brand-500 animate-pulse" />
-                <span className="text-brand-700 text-xs font-semibold">Kenya&apos;s #1 CBC School Platform</span>
+                <span className="w-1.5 h-1.5 rounded-full bg-brand-500" />
+                <span className="text-brand-700 text-xs font-semibold">Built for Kenya&apos;s CBC curriculum</span>
               </div>
 
               <h1 className="text-4xl lg:text-5xl font-extrabold text-slate-900 leading-[1.1] tracking-tight mb-6">
-                Run your entire<br />
-                school from a<br />
+                Run your CBC school<br />
+                from one<br />
                 <span className="text-brand-600">simple dashboard</span>
               </h1>
 
               <p className="text-slate-500 text-lg leading-relaxed mb-8 max-w-lg">
-                Connect teachers, students, parents, and administrators in one platform built from the ground up for Kenya&apos;s CBC curriculum : with M-Pesa fees, NEMIS exports, and real-time analytics.
+                Connect teachers, learners, parents, and administrators in one platform built for Kenya&apos;s CBC curriculum — with CBC report cards, M-Pesa fee collection, NEMIS exports, and termly KES billing.
               </p>
 
               <div className="flex flex-col sm:flex-row gap-3 mb-10">
                 <Link to="/register"
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold transition-all shadow-lg shadow-brand-200">
-                  Create Your School <ArrowRight className="w-4 h-4" />
+                  Start 14-day Shule trial <ArrowRight className="w-4 h-4" />
                 </Link>
-                <a href="#how-it-works"
+                <a href="#pricing"
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-semibold border border-slate-200 transition-all">
-                  See How It Works
+                  See pricing
                 </a>
               </div>
 
               {/* Trust row */}
               <div className="flex flex-wrap items-center gap-5 text-xs text-slate-500">
-                {['No credit card required', 'CBC Curriculum aligned', 'M-Pesa integrated', 'NEMIS compatible'].map(t => (
+                {['14-day Shule trial', 'Termly KES billing', 'M-Pesa fee collection', 'CBC-aligned report cards'].map(t => (
                   <span key={t} className="flex items-center gap-1.5">
                     <CheckCircle className="w-3.5 h-3.5 text-brand-500 shrink-0" />{t}
                   </span>
@@ -204,7 +275,7 @@ export default function Landing() {
                     <div className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
                   </div>
                   <div className="flex-1 mx-3 bg-white rounded border border-slate-200 h-5 flex items-center px-2">
-                    <span className="text-slate-400 text-[10px]">app.edulink.ke/dashboard</span>
+                    <span className="text-slate-400 text-[10px]">Sample dashboard preview — illustrative data</span>
                   </div>
                 </div>
 
@@ -212,8 +283,8 @@ export default function Landing() {
                 <div className="flex" style={{ minHeight: 320 }}>
                   {/* Mini sidebar */}
                   <div className="w-12 bg-[#0f172a] flex flex-col items-center py-3 gap-2.5">
-                    <div className="w-7 h-7 rounded-lg bg-brand-600 flex items-center justify-center mb-1">
-                      <span className="text-white font-bold text-[9px]">E</span>
+                    <div className="mb-1">
+                      <EduLinkLogoWhite size={28} variant="icon" />
                     </div>
                     {[BarChart3, Users, GraduationCap, CalendarCheck, DollarSign, Award, MessageSquare, Settings].map((Icon, i) => (
                       <div key={i} className={`w-7 h-7 rounded-lg flex items-center justify-center ${i === 0 ? 'bg-brand-600' : ''}`}>
@@ -255,7 +326,7 @@ export default function Landing() {
 
                     {/* Chart area */}
                     <div className="bg-white rounded-xl border border-slate-200 p-3">
-                      <div className="text-[9px] font-semibold text-slate-600 mb-2">CBC Assessment Overview : Grade 4</div>
+                      <div className="text-[9px] font-semibold text-slate-600 mb-2">CBC Assessment Overview · Grade 4</div>
                       <div className="flex items-end gap-0.5" style={{ height: 60 }}>
                         {[55,70,45,85,60,90,50,75,65,80,95,72].map((h, i) => (
                           <div key={i} className="flex-1 rounded-t"
@@ -317,29 +388,26 @@ export default function Landing() {
       </section>
 
       {/* ══ FEATURES ═════════════════════════════════════════════════════ */}
-      <section id="features" className="py-20 bg-white">
+      <section id="features" className="py-20 bg-white scroll-mt-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-14">
             <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-3">
-              Built for the complex demands of<br className="hidden sm:block" />modern education
+              Built for how Kenyan CBC schools <br className="hidden sm:block" />actually operate
             </h2>
             <p className="text-slate-500 max-w-xl mx-auto">
-              Every module is designed around how Kenyan schools actually operate : not generic templates bolted together.
+              From admission and attendance to CBC report cards, fees, and NEMIS exports — every module is designed around your school&apos;s termly workflow.
             </p>
           </div>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {FEATURES.map(({ Icon, color, title, desc }) => (
               <div key={title}
-                className="group p-6 rounded-2xl border border-slate-100 bg-white hover:border-brand-200 hover:shadow-lg transition-all duration-200 cursor-default">
+                className="group p-6 rounded-2xl border border-slate-100 bg-white hover:border-brand-200 hover:shadow-lg transition-all duration-200">
                 <div className={`w-10 h-10 rounded-xl ${color} flex items-center justify-center mb-4`}>
                   <Icon className="w-5 h-5" />
                 </div>
                 <h3 className="font-bold text-slate-800 mb-2 text-sm">{title}</h3>
                 <p className="text-xs text-slate-500 leading-relaxed">{desc}</p>
-                <div className="mt-4 text-xs font-semibold text-brand-600 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                  Learn more <ArrowRight className="w-3 h-3" />
-                </div>
               </div>
             ))}
           </div>
@@ -347,14 +415,14 @@ export default function Landing() {
       </section>
 
       {/* ══ HOW IT WORKS ═════════════════════════════════════════════════ */}
-      <section id="how-it-works" className="py-20 bg-slate-50">
+      <section id="how-it-works" className="py-20 bg-slate-50 scroll-mt-20">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-14">
             <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-3">
-              Migrate and go live in three simple steps
+              Get your school running in three simple steps
             </h2>
             <p className="text-slate-500 max-w-lg mx-auto">
-              We prepared some steps to help onboard and get your school on EduLink Cloud in a day, without technical help.
+              A guided setup that gets your school onto EDU LINK without technical help.
             </p>
           </div>
 
@@ -375,20 +443,21 @@ export default function Landing() {
       </section>
 
       {/* ══ ROLES ════════════════════════════════════════════════════════ */}
-      <section id="roles" className="py-20 bg-white">
+      <section id="roles" className="py-20 bg-white scroll-mt-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-10">
             <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-3">
-              Built specifically for every stakeholder
+              One platform for every member of your school
             </h2>
-            <p className="text-slate-500">For every campus leader and learner : not a one-size-fits-all solution.</p>
+            <p className="text-slate-500">Purpose-built views for administrators, teachers, learners, and parents.</p>
           </div>
 
           {/* Role tabs */}
           <div className="flex justify-center mb-8">
-            <div className="inline-flex bg-slate-100 rounded-xl p-1 gap-1">
+            <div className="inline-flex flex-wrap justify-center bg-slate-100 rounded-xl p-1 gap-1">
               {Object.keys(ROLES).map(r => (
-                <button key={r} onClick={() => setActiveRole(r)}
+                <button key={r} type="button" onClick={() => setActiveRole(r)}
+                  aria-pressed={activeRole === r}
                   className={`px-5 py-2 rounded-lg text-sm font-semibold transition-all ${activeRole === r ? 'bg-brand-600 text-white shadow-md' : 'text-slate-600 hover:text-slate-800'}`}>
                   {r}
                 </button>
@@ -437,7 +506,7 @@ export default function Landing() {
                 <div className="bg-[#0f172a] text-white px-4 py-3 flex items-center gap-3">
                   <div className="w-6 h-6 rounded bg-brand-600 flex items-center justify-center text-xs font-bold">{activeRole[0]}</div>
                   <span className="text-sm font-semibold">{activeRole} Portal</span>
-                  <span className="ml-auto text-xs text-slate-400">EduLink · Term 2 2026</span>
+                  <span className="ml-auto text-xs text-slate-400">Sample view · Term 2 2026</span>
                 </div>
                 <div className="p-4 space-y-3 bg-slate-50" style={{ minHeight: 280 }}>
                   {/* Role-specific mini dashboard */}
@@ -480,18 +549,18 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* ══ STATS BAR ════════════════════════════════════════════════════ */}
+      {/* ══ HONEST PROOF BAND ════════════════════════════════════════════ */}
       <section className="py-14" style={{ background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 50%, #1e3a8a 100%)' }}>
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-8 text-center">
             {[
-              { val: '500+',  label: 'Schools Onboarded' },
-              { val: '250k+', label: 'Active Student Profiles' },
-              { val: '99.9%', label: 'Uptime Guarantee' },
-              { val: '24/7',  label: 'Technical Support' },
+              { val: 'CBC',    label: 'KJSEA EE1–BE2 grading built in' },
+              { val: 'KES',    label: 'Termly billing in shillings' },
+              { val: 'M-Pesa', label: 'Fee collection & reconciliation' },
+              { val: 'NEMIS',  label: 'Student & teacher JSON export' },
             ].map(({ val, label }) => (
               <div key={label}>
-                <div className="text-3xl sm:text-4xl font-extrabold text-white mb-1">{val}</div>
+                <div className="text-2xl sm:text-4xl font-extrabold text-white mb-1">{val}</div>
                 <div className="text-brand-300 text-sm font-medium">{label}</div>
               </div>
             ))}
@@ -499,32 +568,40 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* ══ TESTIMONIALS ═════════════════════════════════════════════════ */}
+      {/* ══ CBC WORKFLOW PROOF ═══════════════════════════════════════════ */}
       <section className="py-20 bg-slate-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-14">
             <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-3">
-              Endorsed by campus leaders,<br />teachers & families
+              Built around the CBC school term
             </h2>
-            <p className="text-slate-500">EduLink has received rave reviews from the Kenyan school community.</p>
+            <p className="text-slate-500">Practical tools for the work Kenyan schools do every term.</p>
           </div>
 
           <div className="grid md:grid-cols-3 gap-6">
-            {TESTIMONIALS.map(({ name, role: r, quote }) => (
-              <div key={name} className="bg-white rounded-2xl border border-slate-100 p-6 shadow-soft flex flex-col">
-                <div className="flex gap-0.5 mb-4">
-                  {[...Array(5)].map((_, i) => <Star key={i} className="w-4 h-4 text-amber-400 fill-amber-400" />)}
+            {[
+              {
+                Icon: Award,
+                title: 'CBC assessment & report cards',
+                desc: 'Record KJSEA EE1–BE2 levels per learning area, preview school-branded report cards, and download them as PDFs.',
+              },
+              {
+                Icon: DollarSign,
+                title: 'Fees, invoices & M-Pesa',
+                desc: 'Set termly fee structures by grade, track invoices and payments, and reconcile M-Pesa fee collection on Shule and Taasisi.',
+              },
+              {
+                Icon: CalendarCheck,
+                title: 'Day-to-day school operations',
+                desc: 'Attendance, timetables, assignments, messaging, NEMIS exports, library, discipline, transport, and TPAD in one workspace.',
+              },
+            ].map(({ Icon, title, desc }) => (
+              <div key={title} className="bg-white rounded-2xl border border-slate-100 p-6 shadow-soft">
+                <div className="w-10 h-10 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center mb-4">
+                  <Icon className="w-5 h-5" />
                 </div>
-                <p className="text-sm text-slate-600 leading-relaxed flex-1 mb-5">&quot;{quote}&quot;</p>
-                <div className="flex items-center gap-3 pt-4 border-t border-slate-100">
-                  <div className="w-9 h-9 rounded-full bg-brand-600 flex items-center justify-center text-white font-bold text-sm shrink-0">
-                    {name[0]}
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-slate-800">{name}</p>
-                    <p className="text-xs text-slate-400">{r}</p>
-                  </div>
-                </div>
+                <h3 className="font-bold text-slate-800 mb-2 text-sm">{title}</h3>
+                <p className="text-sm text-slate-500 leading-relaxed">{desc}</p>
               </div>
             ))}
           </div>
@@ -532,30 +609,34 @@ export default function Landing() {
       </section>
 
       {/* ══ PRICING ══════════════════════════════════════════════════════ */}
-      <section id="pricing" className="py-20 bg-white">
+      <section id="pricing" className="py-20 bg-white scroll-mt-20">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-14">
             <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-3">
-              Simple per-student tiers with no<br className="hidden sm:block" />hidden fees
+              Simple termly pricing in Kenyan <br className="hidden sm:block" />shillings
             </h2>
-            <p className="text-slate-500">Transparent pricing. Pay only for active students. Cancel any time.</p>
+            <p className="text-slate-500">One price per school, per term — aligned to your actual academic term dates. Every new school starts with a 14-day Shule trial.</p>
           </div>
 
           <div className="grid md:grid-cols-3 gap-6">
-            {PRICING.map(({ name, price, period, desc, features, cta, highlight }) => (
+            {PRICING.map(({ name, price, period, desc, features, cta, highlight, contact }) => {
+              const ctaClass = `w-full py-2.5 rounded-xl font-semibold text-sm text-center transition-all block ${highlight
+                ? 'bg-white text-brand-700 hover:bg-brand-50'
+                : 'bg-brand-600 text-white hover:bg-brand-700'}`
+              return (
               <div key={name}
                 className={`rounded-2xl p-7 flex flex-col relative ${highlight
-                  ? 'bg-brand-600 text-white shadow-2xl shadow-brand-300 scale-[1.02]'
+                  ? 'bg-brand-600 text-white shadow-2xl shadow-brand-300 md:scale-[1.02]'
                   : 'bg-white border border-slate-200 shadow-soft'}`}>
                 {highlight && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 bg-amber-400 text-amber-900 text-xs font-bold rounded-full">
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 bg-amber-400 text-amber-900 text-xs font-bold rounded-full whitespace-nowrap">
                     Most Popular
                   </div>
                 )}
                 <div className={`text-sm font-semibold mb-2 ${highlight ? 'text-brand-200' : 'text-brand-600'}`}>{name}</div>
                 <div className="flex items-end gap-1 mb-1">
                   <span className={`text-4xl font-extrabold ${highlight ? 'text-white' : 'text-slate-900'}`}>{price}</span>
-                  {price !== 'Custom' && <span className={`text-sm pb-1 ${highlight ? 'text-brand-200' : 'text-slate-400'}`}>{period}</span>}
+                  <span className={`text-sm pb-1 ${highlight ? 'text-brand-200' : 'text-slate-400'}`}>{period}</span>
                 </div>
                 <p className={`text-sm mb-6 ${highlight ? 'text-brand-200' : 'text-slate-500'}`}>{desc}</p>
                 <ul className="space-y-2.5 mb-8 flex-1">
@@ -566,12 +647,25 @@ export default function Landing() {
                     </li>
                   ))}
                 </ul>
-                <Link to={name === 'Custom' ? '/login' : '/register'}
-                  className={`w-full py-2.5 rounded-xl font-semibold text-sm text-center transition-all block ${highlight
-                    ? 'bg-white text-brand-700 hover:bg-brand-50'
-                    : 'bg-brand-600 text-white hover:bg-brand-700'}`}>
-                  {cta}
-                </Link>
+                {contact ? (
+                  <a href="mailto:hello@edulink.ke?subject=EDU%20LINK%20Taasisi%20plan" className={ctaClass}>{cta}</a>
+                ) : (
+                  <Link to="/register" className={ctaClass}>{cta}</Link>
+                )}
+              </div>
+              )
+            })}
+          </div>
+
+          <div className="mt-8 grid gap-4 sm:grid-cols-3">
+            {[
+              { title: 'Billed per term in KES', text: "Prices are per school, per term in Kenyan shillings, aligned to your school's academic term dates." },
+              { title: '7-day read-only grace period', text: 'If a subscription is not renewed, the workspace becomes read-only for 7 days before access is locked. Administrators can still sign in to renew.' },
+              { title: 'Trial & M-Pesa', text: 'Every new school starts with a 14-day Shule trial. M-Pesa fee collection is available on Shule and Taasisi; Msingi supports manual fee records.' },
+            ].map(({ title, text }) => (
+              <div key={title} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                <p className="text-sm font-semibold text-slate-800">{title}</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500">{text}</p>
               </div>
             ))}
           </div>
@@ -579,25 +673,28 @@ export default function Landing() {
       </section>
 
       {/* ══ FAQ ══════════════════════════════════════════════════════════ */}
-      <section className="py-20 bg-slate-50">
+      <section id="faq" className="py-20 bg-slate-50 scroll-mt-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-14">
             <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-3">
-              Everything you need to know about<br />EduLink Cloud
+              Everything you need to know about <br />EDU LINK
             </h2>
           </div>
 
           <div className="space-y-3">
             {FAQ.map(({ q, a }, i) => (
-              <div key={i} className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-soft">
+              <div key={q} className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-soft">
                 <button
+                  type="button"
                   onClick={() => setOpenFaq(openFaq === i ? null : i)}
+                  aria-expanded={openFaq === i}
+                  aria-controls={`faq-panel-${i}`}
                   className="w-full flex items-center justify-between px-5 py-4 text-left gap-4">
                   <span className="font-semibold text-slate-800 text-sm">{q}</span>
                   <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${openFaq === i ? 'rotate-180' : ''}`} />
                 </button>
                 {openFaq === i && (
-                  <div className="px-5 pb-4 text-sm text-slate-500 leading-relaxed border-t border-slate-100 pt-3">
+                  <div id={`faq-panel-${i}`} className="px-5 pb-4 text-sm text-slate-500 leading-relaxed border-t border-slate-100 pt-3">
                     {a}
                   </div>
                 )}
@@ -614,36 +711,32 @@ export default function Landing() {
         <div className="relative max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-brand-500/20 border border-brand-500/30 mb-6">
             <Zap className="w-3.5 h-3.5 text-brand-400" />
-            <span className="text-brand-300 text-xs font-semibold">CBC-aligned · M-Pesa ready · NEMIS compatible</span>
+            <span className="text-brand-300 text-xs font-semibold">CBC-aligned · M-Pesa fee collection · NEMIS export</span>
           </div>
           <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight mb-4">
-            Ready to simplify school<br />management?
+            Ready to run your school term <br />on EDU LINK?
           </h2>
-          <p className="text-slate-400 mb-8 text-lg">Join schools across Kenya running on EduLink today.</p>
+          <p className="text-slate-400 mb-8 text-lg">
+            Set up your school, import your records, and manage CBC assessments, fees, and reporting from one dashboard.
+          </p>
           <Link to="/register"
             className="inline-flex items-center gap-2 px-8 py-4 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-base transition-all shadow-xl shadow-brand-900/40 hover:-translate-y-0.5">
-            Create Your School <ArrowRight className="w-4 h-4" />
+            Start 14-day Shule trial <ArrowRight className="w-4 h-4" />
           </Link>
+          <p className="mt-4 text-xs text-slate-500">Termly billing in KES, aligned to your school&apos;s academic term dates.</p>
         </div>
       </section>
 
       {/* ══ FOOTER ═══════════════════════════════════════════════════════ */}
-      <footer className="bg-[#0a0f1e] border-t border-white/8 pt-14 pb-8">
+      <footer id="contact" className="bg-[#0a0f1e] border-t border-white/8 pt-14 pb-8 scroll-mt-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 md:grid-cols-6 gap-8 mb-12">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-12">
             {/* Brand col */}
             <div className="col-span-2">
               <EduLinkLogoWhite size={30} />
               <p className="mt-3 text-slate-500 text-sm max-w-xs leading-relaxed">
                 Kenya&apos;s CBC-aligned school management platform. Built for teachers, parents, and administrators who care about outcomes.
               </p>
-              <div className="flex gap-3 mt-5">
-                {[Twitter, Linkedin, Facebook].map((Icon, i) => (
-                  <div key={i} className="w-8 h-8 rounded-lg bg-white/8 flex items-center justify-center hover:bg-white/15 cursor-pointer transition-colors">
-                    <Icon className="w-4 h-4 text-slate-400" />
-                  </div>
-                ))}
-              </div>
             </div>
 
             {/* Link cols */}
@@ -651,9 +744,13 @@ export default function Landing() {
               <div key={heading}>
                 <p className="text-white text-xs font-bold uppercase tracking-widest mb-4">{heading}</p>
                 <ul className="space-y-2.5">
-                  {links.map(l => (
-                    <li key={l}>
-                      <a href="#" className="text-slate-500 text-sm hover:text-white transition-colors">{l}</a>
+                  {links.map(({ label, href, to }) => (
+                    <li key={label}>
+                      {to ? (
+                        <Link to={to} className="text-slate-500 text-sm hover:text-white transition-colors">{label}</Link>
+                      ) : (
+                        <a href={href} className="text-slate-500 text-sm hover:text-white transition-colors">{label}</a>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -663,17 +760,18 @@ export default function Landing() {
 
           {/* Contact row */}
           <div className="flex flex-wrap gap-6 pb-8 border-b border-white/8 text-sm text-slate-500">
-            <span className="flex items-center gap-2"><Mail className="w-4 h-4 text-brand-500" />hello@edulink.ke</span>
-            <span className="flex items-center gap-2"><Phone className="w-4 h-4 text-brand-500" />+254 700 000 000</span>
+            <a href="mailto:hello@edulink.ke" className="flex items-center gap-2 hover:text-white transition-colors">
+              <Mail className="w-4 h-4 text-brand-500" />hello@edulink.ke
+            </a>
             <span className="flex items-center gap-2"><MapPin className="w-4 h-4 text-brand-500" />Nairobi, Kenya</span>
           </div>
 
           <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
-            <span>© {new Date().getFullYear()} EduLink Cloud. All rights reserved.</span>
-            <div className="flex items-center gap-4">
-              <span className="flex items-center gap-1.5"><Lock className="w-3 h-3" /> SSL Secured</span>
-              <span className="flex items-center gap-1.5"><Globe className="w-3 h-3" /> CBC Curriculum aligned</span>
-              <span className="flex items-center gap-1.5"><Shield className="w-3 h-3" /> GDPR compliant</span>
+            <span>© {new Date().getFullYear()} EDU LINK. All rights reserved.</span>
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              <span className="flex items-center gap-1.5"><Shield className="w-3 h-3" />Each school&apos;s data isolated</span>
+              <span className="flex items-center gap-1.5"><CheckCircle className="w-3 h-3" />CBC &amp; KJSEA aligned</span>
+              <span className="flex items-center gap-1.5"><CalendarCheck className="w-3 h-3" />Termly KES billing</span>
             </div>
           </div>
         </div>
