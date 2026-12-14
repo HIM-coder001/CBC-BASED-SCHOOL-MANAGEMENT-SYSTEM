@@ -1,84 +1,177 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import Layout from '../components/Layout'
-import { Card, Button, Input, Select, Modal, Alert, EmptyState, SkeletonTable, PageHeader, Badge, ConfirmModal } from '../components/ui'
+import { Card, Button, Input, Select, Modal, EmptyState, SkeletonTable, PageHeader, Badge, ConfirmModal } from '../components/ui'
 import Pagination from '../components/Pagination'
-import { teacherAPI, userAPI, classAPI } from '../api'
+import {
+  ActiveFilters,
+  DetailDrawer,
+  DirectorySearch,
+  ErrorBanner,
+  InfoField,
+  PersonAvatar,
+  formatClassLabel,
+  formatGrade,
+  gradeKey,
+} from '../components/directory'
+import { teacherAPI, userAPI, classAPI, apiErrorMessage } from '../api'
 import { notifySuccess } from '../utils/toast'
-import { Plus, Edit2, Trash2, GraduationCap, Search } from 'lucide-react'
+import { Plus, Edit2, Trash2, GraduationCap, Upload, Eye, EyeOff, Loader2 } from 'lucide-react'
 
-const EMPTY = { tscNo: '', fullName: '', email: '', phone: '', subject: '', classId: '', password: '' }
+const EMPTY_FORM = { tscNo: '', fullName: '', email: '', phone: '', subject: '', classId: '', password: '' }
 const PAGE_SIZE = 20
+const ICON_ACTION = 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors'
 
 export default function Teachers() {
   const [teachers, setTeachers] = useState([])
   const [classes, setClasses] = useState([])
-  const [page, setPage] = useState(1)
+  const [subjects, setSubjects] = useState([])
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 })
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [modalError, setModalError] = useState('')
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [classFilter, setClassFilter] = useState('')
   const [subjectFilter, setSubjectFilter] = useState('')
-  const [form, setForm] = useState(EMPTY)
+  const [page, setPage] = useState(1)
+  const [form, setForm] = useState(EMPTY_FORM)
+  const [showPassword, setShowPassword] = useState(false)
   const [deleteId, setDeleteId] = useState(null)
   const [deleting, setDeleting] = useState(false)
+  const [detailId, setDetailId] = useState(null)
+  const [detailTeacher, setDetailTeacher] = useState(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
+  const detailRequestRef = useRef(0)
 
   useEffect(() => {
-    fetchTeachers()
-    fetchClasses()
+    const loadClasses = async () => {
+      try {
+        const { data } = await classAPI.getAll({ limit: 200 })
+        setClasses(data.data ?? [])
+      } catch (err) {
+        setError(apiErrorMessage(err, 'Failed to load classes.'))
+      }
+    }
+    loadClasses()
   }, [])
-  useEffect(() => { setPage(1) }, [search, classFilter, subjectFilter])
 
-  const fetchTeachers = async () => {
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      setDebouncedSearch(search.trim())
+      setPage(1)
+    }, 300)
+    return () => clearTimeout(timeout)
+  }, [search])
+
+  const fetchTeachers = useCallback(async () => {
     try {
       setLoading(true)
-      const allTeachers = []
-      let total = 0
-      let pageNumber = 1
-      do {
-        const { data } = await teacherAPI.getAll({ page: pageNumber, limit: 200 })
-        const pageData = data.data ?? {}
-        const records = pageData.teachers ?? (Array.isArray(pageData) ? pageData : [])
-        total = Number(pageData.total ?? records.length)
-        allTeachers.push(...records)
-        pageNumber += 1
-      } while (allTeachers.length < total)
-      setTeachers(allTeachers)
-    } catch { setError('Failed to load teachers.') }
-    finally { setLoading(false) }
+      setError('')
+      const params = { page, limit: PAGE_SIZE }
+      if (debouncedSearch) params.search = debouncedSearch
+      if (classFilter) params.classId = classFilter
+      if (subjectFilter) params.subject = subjectFilter
+      const { data } = await teacherAPI.getAll(params)
+      const response = data.data ?? {}
+      const records = response.teachers ?? (Array.isArray(response) ? response : [])
+      const total = Number(response.total ?? records.length)
+      const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+
+      setTeachers(records)
+      setPagination({ total, totalPages })
+      if (Array.isArray(response.subjects)) setSubjects(response.subjects)
+      if (page > totalPages) setPage(totalPages)
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Failed to load teachers.'))
+    } finally {
+      setLoading(false)
+    }
+  }, [page, debouncedSearch, classFilter, subjectFilter])
+
+  useEffect(() => { fetchTeachers() }, [fetchTeachers])
+
+  const classMap = useMemo(
+    () => Object.fromEntries(classes.map(item => [item.id, item])),
+    [classes]
+  )
+
+  const sortedClasses = useMemo(
+    () => [...classes].sort((a, b) => {
+      const gradeCompare = gradeKey(a.grade).localeCompare(gradeKey(b.grade), undefined, { numeric: true, sensitivity: 'base' })
+      return gradeCompare || String(a.name ?? '').localeCompare(String(b.name ?? ''))
+    }),
+    [classes]
+  )
+
+  const allClassOptions = useMemo(
+    () => sortedClasses.map(klass => ({ value: String(klass.id), label: formatClassLabel(klass) })),
+    [sortedClasses]
+  )
+
+  const classFilterOptions = useMemo(
+    () => [{ value: 'unassigned', label: 'Unassigned class' }, ...allClassOptions],
+    [allClassOptions]
+  )
+
+  const subjectOptions = useMemo(
+    () => subjects.map(subject => ({ value: subject, label: subject })),
+    [subjects]
+  )
+
+  const hasFilters = Boolean(debouncedSearch || classFilter || subjectFilter)
+
+  const clearFilters = () => {
+    setSearch('')
+    setDebouncedSearch('')
+    setClassFilter('')
+    setSubjectFilter('')
+    setPage(1)
   }
 
-  const fetchClasses = async () => {
-    try {
-      const { data } = await classAPI.getAll({ limit: 200 })
-      setClasses(data.data ?? [])
-    } catch { setError('Failed to load classes.') }
-  }
+  const activeFilters = [
+    ...(debouncedSearch ? [{ key: 'search', label: `Search: "${debouncedSearch}"`, onRemove: () => setSearch('') }] : []),
+    ...(classFilter ? [{
+      key: 'class',
+      label: `Class: ${classFilter === 'unassigned' ? 'Unassigned' : classMap[classFilter]?.name ?? 'Selected class'}`,
+      onRemove: () => { setClassFilter(''); setPage(1) },
+    }] : []),
+    ...(subjectFilter ? [{ key: 'subject', label: `Subject: ${subjectFilter}`, onRemove: () => { setSubjectFilter(''); setPage(1) } }] : []),
+  ]
 
-  const openModal = (t = null) => {
+  const classFor = (teacher) => classMap[teacher.classId] ?? teacher.class ?? null
+
+  const openModal = (teacher = null) => {
     setModalError('')
-    if (t) {
-      setEditingId(t.id)
+    setShowPassword(false)
+    if (teacher) {
+      setEditingId(teacher.id)
       setForm({
-        tscNo: t.tscNo ?? '',
-        fullName: t.fullName ?? '',
-        email: t.email ?? '',
-        phone: t.phone ?? '',
-        subject: t.subject ?? '',
-        classId: t.classId ? String(t.classId) : '',
+        tscNo: teacher.tscNo ?? '',
+        fullName: teacher.fullName ?? '',
+        email: teacher.email ?? '',
+        phone: teacher.phone ?? '',
+        subject: teacher.subject ?? '',
+        classId: teacher.classId ? String(teacher.classId) : '',
         password: '',
       })
     } else {
       setEditingId(null)
-      setForm(EMPTY)
+      setForm(EMPTY_FORM)
     }
     setShowModal(true)
   }
 
-  const handleSubmit = async (e) => {
-    e.preventDefault(); setModalError('')
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    if (saving) return
+    setModalError('')
+    setSaving(true)
+    let createdUserId = null
     try {
       if (editingId) {
         await teacherAPI.update(editingId, {
@@ -93,109 +186,270 @@ export default function Teachers() {
         const userRes = await userAPI.create({
           fullName: form.fullName,
           email: form.email,
-          password: form.password || 'password',
+          password: form.password,
           role: 'TEACHER',
         })
-        const userId = userRes.data.data.id
+        createdUserId = userRes.data?.data?.id ?? null
+        if (!createdUserId) {
+          throw new Error('Could not create the teacher login account.')
+        }
         await teacherAPI.create({
           tscNo: form.tscNo,
           fullName: form.fullName,
           email: form.email,
           phone: form.phone,
           subject: form.subject,
-          userId,
-          classId: form.classId ? Number(form.classId) : undefined,
+          userId: createdUserId,
+          ...(form.classId ? { classId: Number(form.classId) } : {}),
         })
+        createdUserId = null
       }
       notifySuccess(editingId ? 'Teacher updated successfully.' : 'Teacher added successfully.')
-      fetchTeachers(); setShowModal(false)
-    } catch (err) { setModalError(err.response?.data?.message ?? 'Failed to save teacher.') }
+      setShowModal(false)
+      await fetchTeachers()
+    } catch (err) {
+      if (createdUserId) {
+        try {
+          await userAPI.delete(createdUserId)
+        } catch {
+          // Keep the original save error; cleanup is best-effort.
+        }
+      }
+      setModalError(apiErrorMessage(err, 'Failed to save teacher.'))
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleDelete = async () => {
     setDeleting(true)
-    try { await teacherAPI.delete(deleteId); notifySuccess('Teacher deleted successfully.'); setDeleteId(null); fetchTeachers() }
-    catch (err) { setError(err.response?.data?.message ?? 'Failed to delete.'); setDeleteId(null) }
-    finally { setDeleting(false) }
+    try {
+      await teacherAPI.delete(deleteId)
+      notifySuccess('Teacher deleted successfully.')
+      setDeleteId(null)
+      await fetchTeachers()
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Failed to delete teacher.'))
+      setDeleteId(null)
+    } finally {
+      setDeleting(false)
+    }
   }
 
-  const filtered = teachers.filter(t =>
-    (
-      t.fullName?.toLowerCase().includes(search.toLowerCase()) ||
-      t.tscNo?.toLowerCase().includes(search.toLowerCase()) ||
-      t.subject?.toLowerCase().includes(search.toLowerCase())
-    ) &&
-    (!classFilter || String(t.classId ?? t.class?.id ?? '') === classFilter) &&
-    (!subjectFilter || t.subject?.trim() === subjectFilter)
+  const openDetail = async (id) => {
+    const requestId = ++detailRequestRef.current
+    setDetailId(id)
+    setDetailTeacher(null)
+    setDetailError('')
+    setDetailLoading(true)
+    try {
+      const { data } = await teacherAPI.getById(id)
+      if (detailRequestRef.current !== requestId) return
+      setDetailTeacher(data.data ?? null)
+    } catch (err) {
+      if (detailRequestRef.current !== requestId) return
+      setDetailError(apiErrorMessage(err, 'Failed to load teacher details.'))
+    } finally {
+      if (detailRequestRef.current === requestId) setDetailLoading(false)
+    }
+  }
+
+  const closeDetail = () => {
+    detailRequestRef.current += 1
+    setDetailId(null)
+    setDetailTeacher(null)
+    setDetailError('')
+    setDetailLoading(false)
+  }
+
+  const renderActions = (teacher) => (
+    <div className="flex items-center gap-1" onClick={event => event.stopPropagation()}>
+      <button
+        type="button"
+        onClick={() => openDetail(teacher.id)}
+        aria-label={`View ${teacher.fullName}`}
+        title="View details"
+        className={`${ICON_ACTION} hover:bg-brand-50 hover:text-brand-600`}
+      >
+        <Eye className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        onClick={() => openModal(teacher)}
+        aria-label={`Edit ${teacher.fullName}`}
+        title="Edit teacher"
+        className={`${ICON_ACTION} hover:bg-brand-50 hover:text-brand-600`}
+      >
+        <Edit2 className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        onClick={() => setDeleteId(teacher.id)}
+        aria-label={`Delete ${teacher.fullName}`}
+        title="Delete teacher"
+        className={`${ICON_ACTION} hover:bg-red-50 hover:text-red-600`}
+      >
+        <Trash2 className="h-4 w-4" />
+      </button>
+    </div>
   )
-  const subjects = [...new Set(teachers.map(t => t.subject?.trim()).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
-  const hasFilters = Boolean(search || classFilter || subjectFilter)
-  const visibleTeachers = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
+  const detailClass = detailTeacher ? classFor(detailTeacher) : null
 
   return (
     <Layout>
       <div className="space-y-6">
-        <PageHeader title="Teachers" subtitle={`${teachers.length} staff members`}
-          actions={<Button onClick={() => openModal()}><Plus className="w-4 h-4" />Add Teacher</Button>} />
-
-        {error && <Alert type="error" onClose={() => setError('')}>{error}</Alert>}
-
-        <Card>
-          <div className="flex flex-wrap items-end gap-3 mb-5">
-            <div className="relative flex-1 max-w-xs">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input className="input-field pl-9" placeholder="Search teachers…" value={search} onChange={e => setSearch(e.target.value)} />
-            </div>
-            <Select
-              label="Class"
-              placeholder="All classes"
-              value={classFilter}
-              onChange={e => setClassFilter(e.target.value)}
-              options={classes.map(c => ({
-                value: String(c.id),
-                label: `${c.name} — Grade ${c.grade}${c.stream ? ` (${c.stream})` : ''}`,
-              }))}
-            />
-            <Select
-              label="Subject"
-              placeholder="All subjects"
-              value={subjectFilter}
-              onChange={e => setSubjectFilter(e.target.value)}
-              options={subjects.map(subject => ({ value: subject, label: subject }))}
-            />
-          </div>
-
-          {loading ? <SkeletonTable rows={5} cols={5} /> : filtered.length === 0 ? (
-            <EmptyState icon={GraduationCap} title="No teachers found" description={hasFilters ? 'Try changing or clearing your filters.' : 'Add your first teacher.'} action={!hasFilters && <Button onClick={() => openModal()}><Plus className="w-4 h-4" />Add Teacher</Button>} />
-          ) : (
-            <div className="table-wrapper">
-              <table className="data-table">
-                <thead><tr><th>TSC No.</th><th>Full Name</th><th>Email</th><th>Subject</th><th>Class</th><th>Phone</th><th>Actions</th></tr></thead>
-                <tbody>
-                  {visibleTeachers.map(t => (
-                    <tr key={t.id}>
-                      <td><span className="font-mono text-xs bg-surface-100 px-2 py-0.5 rounded">{t.tscNo}</span></td>
-                      <td className="font-medium text-slate-800">{t.fullName}</td>
-                      <td className="text-slate-500">{t.email}</td>
-                      <td><Badge variant="brand">{t.subject}</Badge></td>
-                      <td className="text-slate-500">{t.class?.name ?? 'Unassigned'}</td>
-                      <td className="text-slate-500">{t.phone ?? '—'}</td>
-                      <td>
-                        <div className="flex items-center gap-1.5">
-                          <button onClick={() => openModal(t)} className="p-1.5 rounded-lg text-slate-400 hover:text-brand-600 hover:bg-brand-50 transition-colors"><Edit2 className="w-4 h-4" /></button>
-                          <button onClick={() => setDeleteId(t.id)} className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"><Trash2 className="w-4 h-4" /></button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        <PageHeader
+          title="Teachers"
+          subtitle={`${pagination.total} ${hasFilters ? 'matching staff member' : 'staff member'}${pagination.total === 1 ? '' : 's'}`}
+          actions={(
+            <div className="flex items-center gap-2 flex-wrap">
+              <Link to="/import" className="btn-secondary">
+                <Upload className="h-4 w-4" />Import Teachers
+              </Link>
+              <Button onClick={() => openModal()}><Plus className="h-4 w-4" />Add Teacher</Button>
             </div>
           )}
-          {!loading && filtered.length > 0 && (
+        />
+
+        <ErrorBanner onClose={() => setError('')}>{error}</ErrorBanner>
+
+        <Card>
+          <div className="mb-5 space-y-4">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+              <DirectorySearch
+                value={search}
+                onChange={setSearch}
+                placeholder="Search by name, TSC no., or subject…"
+              />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:items-end">
+                <div className="sm:w-52">
+                  <Select
+                    label="Class"
+                    value={classFilter}
+                    placeholder="All classes"
+                    options={classFilterOptions}
+                    onChange={event => { setClassFilter(event.target.value); setPage(1) }}
+                  />
+                </div>
+                <div className="sm:w-48">
+                  <Select
+                    label="Subject"
+                    value={subjectFilter}
+                    placeholder="All subjects"
+                    options={subjectOptions}
+                    onChange={event => { setSubjectFilter(event.target.value); setPage(1) }}
+                  />
+                </div>
+              </div>
+            </div>
+            <ActiveFilters filters={activeFilters} onClearAll={hasFilters ? clearFilters : undefined} />
+          </div>
+
+          {loading ? <SkeletonTable rows={5} cols={5} /> : teachers.length === 0 ? (
+            <EmptyState
+              icon={GraduationCap}
+              title="No teachers found"
+              description={hasFilters ? 'Try changing or clearing your filters.' : 'Add your first teacher to get started.'}
+              action={hasFilters
+                ? <Button variant="secondary" onClick={clearFilters}>Clear filters</Button>
+                : <Button onClick={() => openModal()}><Plus className="h-4 w-4" />Add Teacher</Button>}
+            />
+          ) : (
+            <>
+              <div className="table-wrapper hidden md:block">
+                <table className="data-table">
+                  <thead><tr>
+                    <th>Teacher</th>
+                    <th>Subject</th>
+                    <th>Class</th>
+                    <th>Contact</th>
+                    <th className="text-right">Actions</th>
+                  </tr></thead>
+                  <tbody>
+                    {teachers.map(teacher => {
+                      const klass = classFor(teacher)
+                      return (
+                        <tr
+                          key={teacher.id}
+                          className="cursor-pointer"
+                          onClick={() => openDetail(teacher.id)}
+                        >
+                          <td>
+                            <div className="flex min-w-[180px] items-center gap-3">
+                              <PersonAvatar name={teacher.fullName} />
+                              <div className="min-w-0">
+                                <p className="truncate font-medium text-slate-800">{teacher.fullName}</p>
+                                <p className="font-mono text-[11px] text-slate-400">{teacher.tscNo}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td><Badge variant="brand">{teacher.subject}</Badge></td>
+                          <td>
+                            {klass ? (
+                              <div className="space-y-1">
+                                <p className="text-slate-700">{klass.name}</p>
+                                <Badge variant="gray">{formatGrade(klass.grade)}</Badge>
+                              </div>
+                            ) : (
+                              <span className="italic text-slate-300">Unassigned</span>
+                            )}
+                          </td>
+                          <td>
+                            <div className="space-y-0.5 text-sm">
+                              <p className="text-slate-600">{teacher.email ?? <span className="italic text-slate-300">—</span>}</p>
+                              <p className="text-xs text-slate-400">{teacher.phone ?? '—'}</p>
+                            </div>
+                          </td>
+                          <td className="text-right">{renderActions(teacher)}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="space-y-3 md:hidden">
+                {teachers.map(teacher => {
+                  const klass = classFor(teacher)
+                  return (
+                    <div
+                      key={teacher.id}
+                      className="cursor-pointer rounded-xl border border-surface-200 p-4 transition-colors hover:border-brand-200 hover:bg-brand-50/20"
+                      onClick={() => openDetail(teacher.id)}
+                    >
+                      <div className="flex items-start gap-3">
+                        <PersonAvatar name={teacher.fullName} />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold text-slate-800">{teacher.fullName}</p>
+                          <p className="font-mono text-[11px] text-slate-400">{teacher.tscNo}</p>
+                        </div>
+                        {renderActions(teacher)}
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center gap-2 pl-[3.25rem]">
+                        <Badge variant="brand">{teacher.subject}</Badge>
+                        {klass ? (
+                          <>
+                            <Badge variant="gray">{klass.name}</Badge>
+                            <Badge variant="gray">{formatGrade(klass.grade)}</Badge>
+                          </>
+                        ) : (
+                          <Badge variant="gray">Unassigned class</Badge>
+                        )}
+                      </div>
+                      <p className="mt-2 pl-[3.25rem] text-xs text-slate-500">
+                        {teacher.email ?? '—'} {teacher.phone ? `· ${teacher.phone}` : ''}
+                      </p>
+                    </div>
+                  )
+                })}
+              </div>
+            </>
+          )}
+
+          {!loading && teachers.length > 0 && (
             <Pagination
-              totalItems={filtered.length}
+              totalItems={pagination.total}
               currentPage={page}
               pageSize={PAGE_SIZE}
               onPageChange={setPage}
@@ -204,41 +458,168 @@ export default function Teachers() {
         </Card>
       </div>
 
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editingId ? 'Edit Teacher' : 'Add Teacher'}
+      <Modal
+        isOpen={showModal}
+        onClose={() => !saving && setShowModal(false)}
+        title={editingId ? 'Edit Teacher' : 'Add Teacher'}
+        size="lg"
         actions={[
-          <Button key="c" variant="secondary" onClick={() => setShowModal(false)}>Cancel</Button>,
-          <Button key="s" onClick={handleSubmit}>{editingId ? 'Update' : 'Create'}</Button>,
-        ]}>
-        {modalError && <Alert type="error" className="mb-4">{modalError}</Alert>}
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <Input label="TSC Number" value={form.tscNo} onChange={e => setForm({...form, tscNo: e.target.value})} required placeholder="e.g. TSC-12345" />
-          <Input label="Full Name" value={form.fullName} onChange={e => setForm({...form, fullName: e.target.value})} required />
-          <Input label="Email" type="email" value={form.email} onChange={e => setForm({...form, email: e.target.value})} required />
-          <div className="grid grid-cols-2 gap-4">
-            <Input label="Phone" value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} placeholder="+254…" />
-            <Input label="Subject" value={form.subject} onChange={e => setForm({...form, subject: e.target.value})} required placeholder="e.g. Mathematics" />
+          <Button key="c" variant="secondary" onClick={() => setShowModal(false)} disabled={saving}>Cancel</Button>,
+          <Button key="s" type="submit" form="teacher-form" disabled={saving}>{saving ? 'Saving…' : editingId ? 'Update Teacher' : 'Add Teacher'}</Button>,
+        ]}
+      >
+        {modalError && <ErrorBanner>{modalError}</ErrorBanner>}
+        <form id="teacher-form" onSubmit={handleSubmit} className="mt-4 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input
+              label="TSC Number"
+              value={form.tscNo}
+              onChange={event => setForm({ ...form, tscNo: event.target.value })}
+              required
+              placeholder="e.g. TSC-12345"
+            />
+            <Input
+              label="Full Name"
+              value={form.fullName}
+              onChange={event => setForm({ ...form, fullName: event.target.value })}
+              required
+              placeholder="e.g. Mary Wanjiru"
+            />
           </div>
-          <Select
-            label="Class (optional)"
-            value={form.classId}
-            onChange={e => setForm({ ...form, classId: e.target.value })}
-            options={[
-              { value: '', label: 'Unassigned' },
-              ...classes.map(c => ({ value: String(c.id), label: `${c.name} — Grade ${c.grade} ${c.stream ? `(${c.stream})` : ''}` })),
-            ]}
-          />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input
+              label="Email"
+              type="email"
+              value={form.email}
+              onChange={event => setForm({ ...form, email: event.target.value })}
+              required
+              placeholder="teacher@school.ac.ke"
+            />
+            <Input
+              label="Phone"
+              value={form.phone}
+              onChange={event => setForm({ ...form, phone: event.target.value })}
+              required
+              placeholder="+254 7…"
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <Input
+                label="Subject"
+                value={form.subject}
+                onChange={event => setForm({ ...form, subject: event.target.value })}
+                required
+                list="teacher-subject-options"
+                placeholder="e.g. Mathematics"
+              />
+              <datalist id="teacher-subject-options">
+                {subjects.map(subject => <option key={subject} value={subject} />)}
+              </datalist>
+            </div>
+            <Select
+              label="Class (optional)"
+              value={form.classId}
+              onChange={event => setForm({ ...form, classId: event.target.value })}
+              options={allClassOptions}
+              placeholder="Unassigned"
+            />
+          </div>
           {!editingId && (
-            <Input label="Password" type="password" value={form.password} onChange={e => setForm({...form, password: e.target.value})} placeholder="Set teacher login password" />
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-slate-700">
+                Login Password<span className="ml-0.5 text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <input
+                  className="input-field pr-10"
+                  type={showPassword ? 'text' : 'password'}
+                  value={form.password}
+                  onChange={event => setForm({ ...form, password: event.target.value })}
+                  required
+                  minLength={10}
+                  autoComplete="new-password"
+                  placeholder="Set teacher login password"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(current => !current)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-surface-100 hover:text-slate-600"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              <p className="text-xs text-slate-400">At least 10 characters. The teacher will use this to sign in.</p>
+            </div>
           )}
         </form>
       </Modal>
+
+      <DetailDrawer
+        open={Boolean(detailId)}
+        onClose={closeDetail}
+        title={detailTeacher?.fullName ?? 'Teacher details'}
+        subtitle={detailTeacher?.tscNo ? `TSC ${detailTeacher.tscNo}` : null}
+        leading={detailTeacher ? <PersonAvatar name={detailTeacher.fullName} size="lg" /> : null}
+        footer={(
+          <>
+            <Button variant="secondary" onClick={closeDetail}>Close</Button>
+            {detailTeacher && (
+              <Button onClick={() => { const teacher = detailTeacher; closeDetail(); openModal(teacher) }}>
+                <Edit2 className="h-4 w-4" />Edit Teacher
+              </Button>
+            )}
+          </>
+        )}
+      >
+        {detailLoading ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+            <Loader2 className="h-5 w-5 animate-spin text-brand-600" />Loading teacher details…
+          </div>
+        ) : detailError ? (
+          <div className="space-y-3">
+            <ErrorBanner onClose={() => setDetailError('')}>{detailError}</ErrorBanner>
+            <Button variant="secondary" size="sm" onClick={() => openDetail(detailId)}>Try again</Button>
+          </div>
+        ) : detailTeacher ? (
+          <>
+            <div className="grid grid-cols-2 gap-4 rounded-xl border border-surface-200 bg-surface-50 p-4">
+              <InfoField label="TSC Number"><span className="font-mono">{detailTeacher.tscNo}</span></InfoField>
+              <InfoField label="Subject">{detailTeacher.subject}</InfoField>
+              <InfoField label="Class">{detailClass?.name ?? 'Unassigned'}</InfoField>
+              <InfoField label="Grade">{detailClass ? formatGrade(detailClass.grade) : '—'}</InfoField>
+            </div>
+
+            <div className="space-y-3">
+              <h3 className="text-sm font-semibold text-slate-700">Contact</h3>
+              <div className="grid grid-cols-1 gap-3 rounded-xl border border-surface-200 p-4 sm:grid-cols-2">
+                <InfoField label="Email">{detailTeacher.email}</InfoField>
+                <InfoField label="Phone">{detailTeacher.phone}</InfoField>
+              </div>
+            </div>
+
+            {detailTeacher.user && (
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold text-slate-700">Login Account</h3>
+                <div className="grid grid-cols-1 gap-3 rounded-xl border border-surface-200 p-4 sm:grid-cols-2">
+                  <InfoField label="Account Name">{detailTeacher.user.fullName}</InfoField>
+                  <InfoField label="Role">{detailTeacher.user.role}</InfoField>
+                </div>
+              </div>
+            )}
+          </>
+        ) : null}
+      </DetailDrawer>
+
       <ConfirmModal
-        isOpen={!!deleteId}
+        isOpen={Boolean(deleteId)}
         onClose={() => setDeleteId(null)}
         onConfirm={handleDelete}
         loading={deleting}
         title="Delete Teacher"
         message="This will permanently remove the teacher. This cannot be undone."
+        confirmLabel="Delete"
       />
     </Layout>
   )
