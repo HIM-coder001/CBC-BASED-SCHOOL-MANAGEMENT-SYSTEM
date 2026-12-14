@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import Layout from '../components/Layout'
+import { useSubscription } from '../context/SubscriptionContext'
 // Lucide icons (new)
 import {
   Users, GraduationCap, BookOpen, TrendingUp, TrendingDown,
@@ -8,7 +9,9 @@ import {
 } from 'lucide-react'
 
 // API additions
-import { analyticsAPI, classAPI, feeAPI, disciplineAPI, academicAPI } from '../api'
+import { analyticsAPI, classAPI, disciplineAPI, academicAPI } from '../api'
+import { resolveDefaultAcademicPeriod } from '../utils/academicPeriod'
+import { resolveActiveFeePeriod } from '../utils/feePeriod'
 
 // Recharts additions
 import {
@@ -92,6 +95,19 @@ function GradePieTooltip({ active, payload }) {
   )
 }
 
+function getFeeRate(feeTotals) {
+  if (!feeTotals) return null
+  if (feeTotals.collectionRate != null) return feeTotals.collectionRate
+  const collected = feeTotals.collected ?? 0
+  const outstanding = feeTotals.outstanding ?? feeTotals.pending ?? 0
+  const expected = feeTotals.expected ?? collected + outstanding
+  return expected > 0 ? Math.round((collected / expected) * 100) : null
+}
+
+function getFeeOutstanding(feeTotals) {
+  return feeTotals?.outstanding ?? feeTotals?.pending ?? 0
+}
+
 function exportCSV(stats, defaultersCount, disciplineCount, term, year) {
   if (!stats) return
   
@@ -138,12 +154,14 @@ function exportCSV(stats, defaultersCount, disciplineCount, term, year) {
   csv += 'Fee Collection Summary\n'
   csv += 'Status,Amount\n'
   if (stats.feeTotals) {
-    csv += `Collected,KES ${stats.feeTotals.collected ?? 0}\n`
-    csv += `Pending,KES ${stats.feeTotals.pending ?? 0}\n`
-    const total = (stats.feeTotals.collected ?? 0) + (stats.feeTotals.pending ?? 0)
-    if (total > 0) {
-      csv += `Collection Rate,${Math.round(((stats.feeTotals.collected ?? 0) / total) * 100)}%\n`
-    }
+    const collected = stats.feeTotals.collected ?? 0
+    const outstanding = getFeeOutstanding(stats.feeTotals)
+    const expected = stats.feeTotals.expected ?? collected + outstanding
+    csv += `Expected,KES ${expected}\n`
+    csv += `Collected,KES ${collected}\n`
+    csv += `Outstanding,KES ${outstanding}\n`
+    const rate = getFeeRate(stats.feeTotals)
+    if (rate != null) csv += `Collection Rate,${rate}%\n`
   }
   
   // Trigger download
@@ -157,6 +175,8 @@ function exportCSV(stats, defaultersCount, disciplineCount, term, year) {
 }
 
 export default function Analytics() {
+  const { hasFeature } = useSubscription()
+  const canAudit = hasFeature('advancedAnalytics')
   const [stats, setStats]                   = useState(null)
   const [prevStats, setPrevStats]           = useState(null)
   const [classPerf, setClassPerf]           = useState([])
@@ -165,11 +185,10 @@ export default function Analytics() {
   const [academicYears, setAcademicYears]   = useState([])
   const [term, setTerm]                     = useState('')
   const [year, setYear]                     = useState(String(new Date().getFullYear()))
+  const [periodReady, setPeriodReady]       = useState(false)
   const [classId, setClassId]               = useState('')
   const [loading, setLoading]               = useState(true)
   const [perfLoading, setPerfLoading]       = useState(false)
-  const [defaultersCount, setDefaultersCount] = useState(null)
-  const [defaultersLoading, setDefaultersLoading] = useState(true)
   const [disciplineCount, setDisciplineCount] = useState(null)
   const [disciplineLoading, setDisciplineLoading] = useState(true)
   const [errorMsg, setErrorMsg]             = useState('')
@@ -185,7 +204,7 @@ export default function Analytics() {
       
       const prevTermParams = getPrevTermParams(term, year)
       const dashboardCurrent = analyticsAPI.dashboard(params)
-      const audit = analyticsAPI.audit()
+      const audit = canAudit ? analyticsAPI.audit() : Promise.resolve(null)
       const dashboardPrev = prevTermParams ? analyticsAPI.dashboard(prevTermParams) : Promise.resolve(null)
       
       const [dashRes, auditRes, prevRes] = await Promise.allSettled([
@@ -197,26 +216,13 @@ export default function Analytics() {
       if (dashRes.status === 'fulfilled') setStats(dashRes.value.data.data)
       else setErrorMsg('Failed to load analytics data.')
       
-      if (auditRes.status === 'fulfilled') setAudit(auditRes.value.data.data ?? [])
+      if (auditRes.status === 'fulfilled' && auditRes.value) setAudit(auditRes.value.data.data ?? [])
       
       if (prevRes.status === 'fulfilled' && prevRes.value) {
         setPrevStats(prevRes.value.data.data)
       }
     } finally {
       setLoading(false)
-    }
-  }
-
-  const loadDefaulters = async () => {
-    setDefaultersLoading(true)
-    try {
-      const res = await feeAPI.getDefaulters()
-      const count = (res.data.data ?? res.data ?? []).length
-      setDefaultersCount(count)
-    } catch {
-      setDefaultersCount(null)
-    } finally {
-      setDefaultersLoading(false)
     }
   }
 
@@ -238,12 +244,27 @@ export default function Analytics() {
 
   const loadAcademicYears = async () => {
     try {
-      const res = await academicAPI.getYears()
-      const records = res.data.data ?? []
-      const years = [...new Set(records.map(r => r.year))].sort((a, b) => b - a)
-      setAcademicYears(years)
+      const [yearsRes, feeRes] = await Promise.allSettled([
+        academicAPI.getYears(),
+        analyticsAPI.feePeriods(),
+      ])
+      const records = yearsRes.status === 'fulfilled' ? yearsRes.value.data.data ?? [] : []
+      const feePeriods = feeRes.status === 'fulfilled' ? feeRes.value.data.data ?? [] : []
+      const defaults = resolveDefaultAcademicPeriod(records)
+      const resolved = resolveActiveFeePeriod(feePeriods, records)
+      const years = [
+        ...records.map((record) => Number(record.year)),
+        ...feePeriods.map((period) => Number(period.year)),
+        Number(defaults.year),
+        Number(resolved.year),
+      ].filter(Number.isFinite)
+      setAcademicYears([...new Set(years)].sort((a, b) => b - a))
+      setTerm(resolved.term ? `Term ${resolved.term}` : '')
+      setYear(String(resolved.year))
     } catch {
       setAcademicYears([])
+    } finally {
+      setPeriodReady(true)
     }
   }
 
@@ -268,28 +289,18 @@ export default function Analytics() {
   useEffect(() => {
     classAPI.getAll().then(r => setClasses(r.data.data ?? [])).catch(() => {})
     loadAcademicYears()
-    loadDefaulters()
   }, [])
 
   useEffect(() => {
+    if (!periodReady) return
     loadDashboard()
     loadDiscipline()
-  }, [term, year])
+  }, [periodReady, term, year])
 
   useEffect(() => {
+    if (!periodReady) return
     loadClassPerf(classId)
-  }, [classId, term, year])
-
-  useEffect(() => {
-    if (academicYears.length > 0) {
-      const currentYear = String(new Date().getFullYear())
-      if (academicYears.includes(Number(currentYear))) {
-        setYear(currentYear)
-      } else if (academicYears.length > 0) {
-        setYear(String(academicYears[0]))
-      }
-    }
-  }, [academicYears])
+  }, [periodReady, classId, term, year])
 
   // Prepare chart data
   const gradeTotal = stats ? Object.values(stats.gradeDist).reduce((s, v) => s + v, 0) : 0
@@ -333,6 +344,11 @@ export default function Analytics() {
 
   const termChartH = useChartHeight(220, 160)
   const feeChartH = useChartHeight(160, 160)
+  const defaultersCount = stats?.feeTotals?.unpaidInvoices ?? null
+  const feeTotals = stats?.feeTotals
+  const feeRate = getFeeRate(feeTotals)
+  const feeOutstanding = getFeeOutstanding(feeTotals)
+  const feeExpected = feeTotals?.expected ?? ((feeTotals?.collected ?? 0) + feeOutstanding)
 
   return (
     <Layout>
@@ -383,7 +399,7 @@ export default function Analytics() {
 
       {/* KPI cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
-        {loading || defaultersLoading || disciplineLoading ? (
+        {loading || disciplineLoading ? (
           Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-[88px]" />)
         ) : (
           <>
@@ -414,27 +430,10 @@ export default function Analytics() {
             />
             <StatCard
               title="Fee Collection Rate"
-              value={
-                (() => {
-                  if (!stats?.feeTotals) return 'N/A'
-                  const { collected = 0, pending = 0 } = stats.feeTotals
-                  const total = collected + pending
-                  return total > 0 ? `${Math.round((collected / total) * 100)}%` : 'N/A'
-                })()
-              }
+              value={feeRate != null ? `${feeRate}%` : 'N/A'}
               icon={DollarSign}
               color="emerald"
-              trend={!loading && term ? <TrendBadge current={(() => {
-                if (!stats?.feeTotals) return null
-                const { collected = 0, pending = 0 } = stats.feeTotals
-                const total = collected + pending
-                return total > 0 ? Math.round((collected / total) * 100) : null
-              })()} previous={(() => {
-                if (!prevStats?.feeTotals) return null
-                const { collected = 0, pending = 0 } = prevStats.feeTotals
-                const total = collected + pending
-                return total > 0 ? Math.round((collected / total) * 100) : null
-              })()} /> : undefined}
+              trend={!loading && term ? <TrendBadge current={feeRate} previous={getFeeRate(prevStats?.feeTotals)} /> : undefined}
             />
             <StatCard
               title="Fee Defaulters"
@@ -548,21 +547,21 @@ export default function Analytics() {
             <Skeleton className="h-[160px]" />
           ) : (
             <>
-              {stats?.feeTotals && (
+              {feeTotals && (
                 <ResponsiveContainer width="100%" height={60}>
                   <BarChart
-                    data={[{ name: 'Fees', collected: stats.feeTotals.collected ?? 0, pending: stats.feeTotals.pending ?? 0 }]}
+                    data={[{ name: 'Fees', collected: feeTotals.collected ?? 0, outstanding: feeOutstanding }]}
                     layout="vertical"
                     margin={{ top: 0, right: 10, left: 0, bottom: 0 }}
                   >
                     <XAxis type="number" hide />
                     <YAxis type="category" dataKey="name" hide />
                     <Tooltip 
-                      formatter={(value) => `KES ${value.toLocaleString('en-KE', { minimumFractionDigits: 2 })}`}
+                      formatter={(value) => `KES ${Number(value ?? 0).toLocaleString('en-KE', { minimumFractionDigits: 2 })}`}
                       contentStyle={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px' }}
                     />
                     <Bar dataKey="collected" stackId="fee" fill="#22c55e" />
-                    <Bar dataKey="pending" stackId="fee" fill="#f59e0b" />
+                    <Bar dataKey="outstanding" stackId="fee" fill="#f59e0b" />
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -570,23 +569,25 @@ export default function Analytics() {
                 <div className="flex justify-between items-center p-3 bg-green-50 rounded-lg">
                   <span className="text-sm text-green-700 font-medium">Collected</span>
                   <span className="font-bold text-green-700">
-                    KES {(stats?.feeTotals?.collected ?? 0).toLocaleString('en-KE', { minimumFractionDigits: 2 })}
+                    KES {(feeTotals?.collected ?? 0).toLocaleString('en-KE', { minimumFractionDigits: 2 })}
                   </span>
                 </div>
                 <div className="flex justify-between items-center p-3 bg-amber-50 rounded-lg">
-                  <span className="text-sm text-amber-700 font-medium">Pending</span>
+                  <span className="text-sm text-amber-700 font-medium">Outstanding</span>
                   <span className="font-bold text-amber-700">
-                    KES {(stats?.feeTotals?.pending ?? 0).toLocaleString('en-KE', { minimumFractionDigits: 2 })}
+                    KES {feeOutstanding.toLocaleString('en-KE', { minimumFractionDigits: 2 })}
                   </span>
                 </div>
-                {stats?.feeTotals && (stats.feeTotals.collected + stats.feeTotals.pending) > 0 && (
+                <div className="flex justify-between items-center p-3 bg-slate-50 rounded-lg">
+                  <span className="text-sm text-slate-600 font-medium">Expected</span>
+                  <span className="font-bold text-slate-700">
+                    KES {feeExpected.toLocaleString('en-KE', { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+                {feeRate != null && (
                   <div className="flex justify-between items-center p-3 bg-slate-50 rounded-lg">
                     <span className="text-sm text-slate-600 font-medium">Collection Rate</span>
-                    <span className="font-bold text-slate-700">
-                      {Math.round(
-                        (stats.feeTotals.collected / (stats.feeTotals.collected + stats.feeTotals.pending)) * 100
-                      )}%
-                    </span>
+                    <span className="font-bold text-slate-700">{feeRate}%</span>
                   </div>
                 )}
               </div>
@@ -673,6 +674,7 @@ export default function Analytics() {
       </Card>
 
       {/* Audit log */}
+      {canAudit && (
       <Card className="p-4">
         <h3 className="font-semibold mb-3 text-sm text-slate-700">Recent Audit Log</h3>
         {loading ? (
@@ -698,6 +700,7 @@ export default function Analytics() {
           </div>
         )}
       </Card>
+      )}
     </Layout>
   )
 }
