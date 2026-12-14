@@ -1,12 +1,14 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
 import { buildStudentWhere } from "../utils/studentQuery.js";
+import { SAFE_USER_SELECT } from "../utils/session.js";
+import { getStudentCapacity } from "../utils/subscription.js";
+import { syncStudentFeeInvoices } from "../utils/feeInvoices.js";
+import logger from "../utils/logger.js";
 
 const deleteStudentRecords = (studentIds, schoolId) => {
   const relationWhere = { studentId: { in: studentIds } };
-  const deleteStudents = studentIds.length === 1
-    ? prisma.student.delete({ where: { id: studentIds[0] } })
-    : prisma.student.deleteMany({ where: { id: { in: studentIds }, schoolId } });
+  const deleteStudents = prisma.student.deleteMany({ where: { id: { in: studentIds }, schoolId } });
 
   return prisma.$transaction([
     prisma.feePayment.deleteMany({ where: relationWhere }),
@@ -30,7 +32,7 @@ export const getMyStudentRecord = async (req, res) => {
   try {
     const student = await prisma.student.findUnique({
       where: { userId: Number(req.user.id) },
-      include: { class: true, user: true },
+      include: { class: true, user: { select: SAFE_USER_SELECT } },
     });
     if (!student) return error(res, "Student record not found for this user", 404);
     return success(res, student, "Student record fetched successfully");
@@ -48,7 +50,7 @@ export const createStudent = async (req, res) => {
       if (!cls || cls.schoolId !== schoolId) return error(res, "Class not found", 404);
     }
     if (parentId) {
-      const parent = await prisma.parent.findUnique({ where: { id: Number(parentId) }, include: { user: true } });
+      const parent = await prisma.parent.findUnique({ where: { id: Number(parentId) }, include: { user: { select: { schoolId: true } } } });
       if (!parent || parent.user?.schoolId !== schoolId) return error(res, "Parent not found", 404);
     }
     if (userId) {
@@ -56,6 +58,21 @@ export const createStudent = async (req, res) => {
       if (!user || user.schoolId !== schoolId || user.role !== "STUDENT") {
         return error(res, "Student user not found", 404);
       }
+    }
+
+    const capacity = await getStudentCapacity(schoolId);
+    if (capacity.reached) {
+      return res.status(409).json({
+        success: false,
+        code: "STUDENT_CAP_REACHED",
+        message: capacity.message,
+        data: {
+          planCode: capacity.summary.planCode,
+          planName: capacity.summary.plan.name,
+          studentCap: capacity.cap,
+          studentCount: capacity.count,
+        },
+      });
     }
 
     const student = await prisma.student.create({
@@ -70,7 +87,10 @@ export const createStudent = async (req, res) => {
         ...(userId   && { userId:   Number(userId)   }),
         ...(nemisUpi && { nemisUpi }),
       },
-      include: { class: true, user: true },
+      include: { class: true, user: { select: SAFE_USER_SELECT } },
+    });
+    await syncStudentFeeInvoices(student.id).catch((err) => {
+      logger.warn(`Could not apply fee structures to new student ${student.id}: ${err.message}`);
     });
     return success(res, student, "Student created successfully");
   } catch (err) {
@@ -85,7 +105,7 @@ export const getStudentById = async (req, res) => {
   try {
     const student = await prisma.student.findUnique({
       where: { id: Number(req.params.id) },
-      include: { class: true, user: true, parent: true },
+      include: { class: true, user: { select: SAFE_USER_SELECT }, parent: true },
     });
     if (!student) return error(res, "Student not found", 404);
     // Enforce tenant isolation
@@ -107,14 +127,15 @@ export const getStudents = async (req, res) => {
   try {
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     const grade = typeof req.query.grade === "string" ? req.query.grade.trim() : "";
+    const classId = req.query.classId;
     const { skip, take, page, limit } = req.pagination;
     const schoolId = req.user.schoolId;
-    const where = buildStudentWhere({ schoolId, search, grade });
+    const where = buildStudentWhere({ schoolId, search, grade, classId });
 
     const [students, total] = await Promise.all([
       prisma.student.findMany({
         where,
-        include: { class: true, user: true },
+        include: { class: true, user: { select: SAFE_USER_SELECT } },
         skip,
         take,
         orderBy: [
@@ -146,7 +167,7 @@ export const updateStudent = async (req, res) => {
       if (!cls || cls.schoolId !== req.user.schoolId) return error(res, "Class not found", 404);
     }
     if (parentId) {
-      const parent = await prisma.parent.findUnique({ where: { id: Number(parentId) }, include: { user: true } });
+      const parent = await prisma.parent.findUnique({ where: { id: Number(parentId) }, include: { user: { select: { schoolId: true } } } });
       if (!parent || parent.user?.schoolId !== req.user.schoolId) return error(res, "Parent not found", 404);
     }
     const updated = await prisma.student.update({
@@ -160,7 +181,10 @@ export const updateStudent = async (req, res) => {
         ...(parentId !== undefined && { parentId: parentId ? Number(parentId) : null }),
         ...(nemisUpi !== undefined && { nemisUpi }),
       },
-      include: { class: true, user: true },
+      include: { class: true, user: { select: SAFE_USER_SELECT } },
+    });
+    await syncStudentFeeInvoices(updated.id).catch((err) => {
+      logger.warn(`Could not refresh fee invoices for updated student ${updated.id}: ${err.message}`);
     });
     return success(res, updated, "Student updated successfully");
   } catch (err) {

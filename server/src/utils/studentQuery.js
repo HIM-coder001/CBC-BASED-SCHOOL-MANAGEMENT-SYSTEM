@@ -1,4 +1,4 @@
-export const buildStudentWhere = ({ schoolId, search, grade }) => ({
+export const buildStudentWhere = ({ schoolId, search, grade, classId }) => ({
   schoolId,
   ...(search && {
     OR: [
@@ -6,9 +6,11 @@ export const buildStudentWhere = ({ schoolId, search, grade }) => ({
       { admissionNo: { contains: search } },
     ],
   }),
-  ...(grade === "unassigned"
-    ? { classId: null }
-    : grade
-      ? { class: { is: { schoolId, grade } } }
-      : {}),
+  ...(classId
+    ? { classId: Number(classId) }
+    : grade === "unassigned"
+      ? { classId: null }
+      : grade
+        ? { class: { is: { schoolId, grade } } }
+        : {}),
 });

@@ -3,6 +3,9 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
+import { getStudentCapacity } from "../utils/subscription.js";
+import { syncStudentFeeInvoices } from "../utils/feeInvoices.js";
+import logger from "../utils/logger.js";
 import {
   findImportedClass,
   getImportRowError,
@@ -58,8 +61,23 @@ export const importStudents = async (req, res) => {
     if (!req.file) return error(res, "Excel file required", 400);
     const schoolId = getImportSchoolId(req);
     if (!schoolId) return error(res, "Your account must be assigned to a school before importing records.", 403);
+    const capacity = await getStudentCapacity(schoolId);
+    if (capacity.reached) {
+      return res.status(409).json({
+        success: false,
+        code: "STUDENT_CAP_REACHED",
+        message: capacity.message,
+        data: {
+          planCode: capacity.summary.planCode,
+          planName: capacity.summary.plan.name,
+          studentCap: capacity.cap,
+          studentCount: capacity.count,
+        },
+      });
+    }
+    let remaining = capacity.cap == null ? Infinity : capacity.remaining;
     const rows = await parseSheet(req.file.buffer);
-    const results = { created: 0, errors: [] };
+    const results = { created: 0, errors: [], capReached: false };
     const classes = await prisma.class.findMany({
       where: { schoolId },
       select: { id: true, name: true, grade: true, stream: true },
@@ -67,6 +85,14 @@ export const importStudents = async (req, res) => {
 
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
+      if (remaining <= 0) {
+        results.capReached = true;
+        results.errors.push({
+          row: i + 2,
+          message: `Your ${capacity.summary.plan.name} plan allows up to ${capacity.cap} learners. Upgrade your plan to add more students.`,
+        });
+        continue;
+      }
       const admissionNo = String(r.admissionnumber ?? r.admissionno ?? r.admission ?? "").trim();
       const fullName = String(r.fullname ?? r.name ?? "").trim();
       const gender = normalizeImportedGender(r.gender);
@@ -90,7 +116,7 @@ export const importStudents = async (req, res) => {
         continue;
       }
       try {
-        await prisma.student.create({
+        const created = await prisma.student.create({
           data: {
             admissionNo,
             fullName,
@@ -101,7 +127,11 @@ export const importStudents = async (req, res) => {
             schoolId,
           },
         });
+        await syncStudentFeeInvoices(created.id).catch((err) => {
+          logger.warn(`Could not apply fee structures to imported student ${created.id}: ${err.message}`);
+        });
         results.created++;
+        remaining -= 1;
       } catch (e) {
         results.errors.push({ row: i + 2, message: getImportRowError(e) });
       }
@@ -123,7 +153,6 @@ export const importTeachers = async (req, res) => {
     if (!schoolId) return error(res, "Your account must be assigned to a school before importing records.", 403);
     const rows = await parseSheet(req.file.buffer);
     const results = { created: 0, errors: [] };
-    const hashed = await bcrypt.hash("password", 10);
 
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
@@ -141,11 +170,14 @@ export const importTeachers = async (req, res) => {
         continue;
       }
       try {
-        const user = await prisma.user.create({
-          data: { fullName, email, password: hashed, role: "TEACHER", schoolId },
-        });
-        await prisma.teacher.create({
-          data: { fullName, email, tscNo, phone, subject, userId: user.id, schoolId },
+        const initialPassword = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), 12);
+        await prisma.$transaction(async (tx) => {
+          const user = await tx.user.create({
+            data: { fullName, email, password: initialPassword, role: "TEACHER", schoolId },
+          });
+          await tx.teacher.create({
+            data: { fullName, email, tscNo, phone, subject, userId: user.id, schoolId },
+          });
         });
         results.created++;
       } catch (e) {

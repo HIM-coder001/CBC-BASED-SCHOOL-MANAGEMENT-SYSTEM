@@ -26,3 +26,10 @@ test("supports filtering students without a class", () => {
     classId: null,
   });
 });
+
+test("supports school-scoped class roster filtering", () => {
+  assert.deepEqual(buildStudentWhere({ schoolId: 7, classId: "4" }), {
+    schoolId: 7,
+    classId: 4,
+  });
+});
