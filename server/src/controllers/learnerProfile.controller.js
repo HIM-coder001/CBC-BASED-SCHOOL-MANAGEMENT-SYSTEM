@@ -64,6 +64,19 @@ export const getLearnerProfiles = async (req, res) => {
       const student = await prisma.student.findUnique({ where: { userId: req.user.id } });
       if (!student) return error(res, "Student record not found", 404);
       where.studentId = student.id;
+    } else if (req.user.role === "PARENT") {
+      const parent = await prisma.parent.findUnique({
+        where: { userId: req.user.id },
+        include: { students: { select: { id: true } } },
+      });
+      if (!parent) return error(res, "Parent record not found", 404);
+      const childIds = parent.students.map((s) => s.id);
+      if (studentId) {
+        if (!childIds.includes(Number(studentId))) return error(res, "Student not found", 404);
+        where.studentId = Number(studentId);
+      } else {
+        where.studentId = { in: childIds };
+      }
     }
 
     const profiles = await prisma.learnerProfile.findMany({
