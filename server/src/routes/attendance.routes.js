@@ -1,6 +1,6 @@
 import express from "express";
 import {
-  createAttendance, getStudentAttendance, getClassAttendance,
+  createAttendance, bulkCreateAttendance, getStudentAttendance, getClassAttendance,
   updateAttendance, deleteAttendance, getAttendanceReport,
 } from "../controllers/attendance.controller.js";
 import { protect }   from "../middleware/auth.middleware.js";
@@ -10,6 +10,7 @@ import { validate, validateParams, validateQuery, schemas } from "../middleware/
 const router = express.Router();
 
 router.post("/",                    protect, authorize("ADMIN", "TEACHER"), validate(schemas.createAttendance), createAttendance);
+router.post("/bulk",                protect, authorize("ADMIN", "TEACHER"), validate(schemas.bulkAttendance), bulkCreateAttendance);
 router.get("/student/:studentId",   protect, validateParams(schemas.studentIdParams), validateQuery(schemas.attendanceQuery), getStudentAttendance);
 router.get("/class/:classId",       protect, authorize("ADMIN", "TEACHER"), validateParams(schemas.classIdParams), validateQuery(schemas.attendanceQuery), getClassAttendance);
 router.get("/report",               protect, authorize("ADMIN", "TEACHER"), validateQuery(schemas.attendanceQuery), getAttendanceReport);

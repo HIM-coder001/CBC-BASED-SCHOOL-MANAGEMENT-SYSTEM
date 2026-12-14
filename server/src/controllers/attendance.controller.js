@@ -3,6 +3,19 @@ import { success, error } from "../utils/response.js";
 import { notifyAbsence } from "../utils/notify.js";
 import { logAudit } from "../utils/audit.js";
 
+const parseDateOnly = (value) => {
+  if (value instanceof Date) {
+    return new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
+  }
+  const match = String(value ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  }
+  return new Date(value);
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 // CREATE ATTENDANCE
 export const createAttendance = async (req, res) => {
   try {
@@ -14,10 +27,11 @@ export const createAttendance = async (req, res) => {
       return error(res, "Student not found", 404);
     }
 
+    const attendanceDate = parseDateOnly(date);
     const attendance = await prisma.attendance.create({
       data: {
         studentId: Number(studentId),
-        date: new Date(date),
+        date: attendanceDate,
         status,
         remarks,
         term,
@@ -29,7 +43,7 @@ export const createAttendance = async (req, res) => {
     });
 
     if (["ABSENT", "LATE"].includes(status)) {
-      notifyAbsence(studentId, date, status).catch(() => {});
+      notifyAbsence(studentId, attendanceDate, status).catch(() => {});
     }
 
     await logAudit({
@@ -45,6 +59,90 @@ export const createAttendance = async (req, res) => {
     if (err.code === "P2002") {
       return error(res, "Attendance already recorded for this date", 400);
     }
+    return error(res, err.message);
+  }
+};
+
+// BULK UPSERT ATTENDANCE FOR A CLASS REGISTER
+export const bulkCreateAttendance = async (req, res) => {
+  try {
+    const { classId, date, term, year, records } = req.body;
+    const schoolId = req.user.schoolId;
+    const classIdNum = Number(classId);
+    const yearNum = Number(year);
+
+    const cls = await prisma.class.findUnique({ where: { id: classIdNum } });
+    if (!cls || cls.schoolId !== schoolId) {
+      return error(res, "Class not found", 404);
+    }
+
+    const deduped = [...new Map(
+      records.map((record) => [
+        Number(record.studentId),
+        { ...record, studentId: Number(record.studentId) },
+      ]),
+    ).values()];
+    const studentIds = deduped.map((record) => record.studentId);
+    const students = await prisma.student.findMany({
+      where: { id: { in: studentIds }, schoolId, classId: classIdNum },
+      select: { id: true },
+    });
+    if (students.length !== studentIds.length) {
+      return error(res, "Some learners are not in the selected class", 400);
+    }
+
+    const attendanceDate = parseDateOnly(date);
+    const existing = await prisma.attendance.findMany({
+      where: { studentId: { in: studentIds }, date: attendanceDate },
+      select: { studentId: true, status: true },
+    });
+    const existingByStudent = new Map(existing.map((record) => [record.studentId, record.status]));
+
+    const operations = deduped.map((record) => prisma.attendance.upsert({
+      where: { studentId_date: { studentId: record.studentId, date: attendanceDate } },
+      update: {
+        status: record.status,
+        term,
+        year: yearNum,
+        ...(record.remarks !== undefined ? { remarks: record.remarks } : {}),
+      },
+      create: {
+        studentId: record.studentId,
+        date: attendanceDate,
+        status: record.status,
+        term,
+        year: yearNum,
+        remarks: record.remarks ?? null,
+      },
+    }));
+    const saved = await prisma.$transaction(operations);
+
+    const updated = deduped.filter((record) => existingByStudent.has(record.studentId)).length;
+    const created = deduped.length - updated;
+
+    for (const record of deduped) {
+      if (
+        ["ABSENT", "LATE"].includes(record.status) &&
+        existingByStudent.get(record.studentId) !== record.status
+      ) {
+        notifyAbsence(record.studentId, attendanceDate, record.status).catch(() => {});
+      }
+    }
+
+    await logAudit({
+      userId: req.user.id,
+      action: "BULK_MARK",
+      entity: "Attendance",
+      entityId: null,
+      after: { classId: classIdNum, date: attendanceDate.toISOString().slice(0, 10), term, year: yearNum, created, updated },
+    });
+
+    return success(
+      res,
+      { saved: deduped.length, created, updated, records: saved },
+      `Attendance saved: ${created} created, ${updated} updated`,
+    );
+  } catch (err) {
     return error(res, err.message);
   }
 };
@@ -100,7 +198,7 @@ export const getStudentAttendance = async (req, res) => {
 export const getClassAttendance = async (req, res) => {
   try {
     const { classId } = req.params;
-    const { date, term } = req.query;
+    const { date, term, year } = req.query;
 
     // Confirm class belongs to the same school
     const cls = await prisma.class.findUnique({ where: { id: Number(classId) } });
@@ -111,13 +209,13 @@ export const getClassAttendance = async (req, res) => {
     let whereClause = { student: { classId: Number(classId) } };
 
     if (date) {
-      const startDate = new Date(date);
-      const endDate = new Date(date);
-      endDate.setDate(endDate.getDate() + 1);
+      const startDate = parseDateOnly(date);
+      const endDate = new Date(startDate.getTime() + DAY_MS);
       whereClause.date = { gte: startDate, lt: endDate };
     }
 
     if (term) whereClause.term = term;
+    if (year) whereClause.year = Number(year);
 
     const attendance = await prisma.attendance.findMany({
       where: whereClause,
@@ -221,7 +319,10 @@ export const getAttendanceReport = async (req, res) => {
         };
       }
 
-      report[att.student.id][att.status.toLowerCase()]++;
+      const statusKey = typeof att.status === "string" ? att.status.toLowerCase() : "";
+      if (statusKey in report[att.student.id]) {
+        report[att.student.id][statusKey]++;
+      }
       report[att.student.id].total++;
     });
 
