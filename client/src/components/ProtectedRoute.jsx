@@ -13,7 +13,7 @@ export default function ProtectedRoute({ children, requiredRole = null, required
   }
 
   const allowed = requiredRoles ?? (requiredRole ? [requiredRole] : null)
-  if (allowed && !allowed.includes(user?.role)) {
+  if (allowed && user?.role !== 'PLATFORM_ADMIN' && !allowed.includes(user?.role)) {
     return <Navigate to="/" replace />
   }
 

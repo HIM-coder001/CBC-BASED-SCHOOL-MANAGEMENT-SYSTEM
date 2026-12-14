@@ -71,8 +71,8 @@ export default function Register() {
         email: form.email,
         password: form.password,
       })
-      login(data.data.user, data.data.token)
-      navigate('/settings')
+      login(data.data.user)
+      navigate('/billing')
     } catch (err) {
       setError(err.response?.data?.message || 'Could not create your school account.')
     } finally {
@@ -85,7 +85,7 @@ export default function Register() {
       <div className="max-w-5xl mx-auto mb-6 flex items-center justify-between">
         <EduLinkLogo size={34} />
         <Link to="/landing" className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700">
-          <ArrowLeft className="w-4 h-4" /> Back to EduLink
+          <ArrowLeft className="w-4 h-4" /> Back to EDU LINK
         </Link>
       </div>
 
@@ -93,12 +93,12 @@ export default function Register() {
         <div className="grid lg:grid-cols-[320px_1fr]">
           <aside className="bg-sidebar p-8 text-white">
             <p className="text-brand-300 text-xs font-semibold uppercase tracking-wider">New school setup</p>
-            <h1 className="text-3xl font-bold mt-3 leading-tight">Create your EduLink school</h1>
+            <h1 className="text-3xl font-bold mt-3 leading-tight">Create your EDU LINK school</h1>
             <p className="text-slate-400 mt-4 text-sm leading-relaxed">
-              Set up a separate workspace for your school and your first administrator account.
+              Set up a separate workspace for your school and your first administrator account. Every new school starts with a <strong className="text-white">14-day Shule trial</strong>, then simple termly KES plans.
             </p>
             <ul className="mt-8 space-y-4 text-sm text-slate-300">
-              {['CBC assessments and report cards', 'Students, teachers, and parent access', 'M-Pesa fee collection', 'Analytics and NEMIS exports'].map((item) => (
+              {['CBC assessments and report cards', 'Students, teachers, and parent access', 'Termly plans from KES 12,000', 'M-Pesa fee collection on Shule and Taasisi'].map((item) => (
                 <li key={item} className="flex items-center gap-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-brand-400" />
                   {item}

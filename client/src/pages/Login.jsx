@@ -21,7 +21,7 @@ export default function Login() {
     setLoading(true)
     try {
       const { data } = await authAPI.login(email, password)
-      login(data.data.user, data.data.token)
+      login(data.data.user)
       navigate('/')
     } catch (err) {
       setError(err.response?.data?.message || 'Invalid email or password.')
@@ -61,7 +61,7 @@ export default function Login() {
           </div>
         </div>
 
-        <p className="text-slate-500 text-sm">© {new Date().getFullYear()} EduLink. Built for Kenyan schools.</p>
+        <p className="text-slate-500 text-sm">© {new Date().getFullYear()} EDU LINK. Built for Kenyan schools.</p>
       </div>
 
       {/* Right panel */}
@@ -132,18 +132,13 @@ export default function Login() {
           </form>
 
           <p className="mt-5 text-center text-sm text-slate-500">
-            New to EduLink? <Link to="/register" className="text-brand-600 font-medium hover:underline">Create your school</Link>
+            New to EDU LINK? <Link to="/register" className="text-brand-600 font-medium hover:underline">Create your school</Link>
           </p>
 
           <p className="mt-4 text-center text-sm text-slate-500">
-            <button type="button" className="text-brand-600 hover:underline" onClick={async () => {
-              if (!email) { setError('Enter your email first.'); return }
-              try {
-                await authAPI.forgotPassword(email)
-                setError('')
-                alert('If that email exists, reset instructions were sent.')
-              } catch { setError('Could not send reset email.') }
-            }}>Forgot password?</button>
+            <Link to="/forgot-password" state={{ email: email.trim() }} className="text-brand-600 hover:underline">
+              Forgot password?
+            </Link>
           </p>
 
         </div>
