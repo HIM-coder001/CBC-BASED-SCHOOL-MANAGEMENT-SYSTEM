@@ -63,7 +63,7 @@ npm ci
 npm run dev
 ```
 
-Vite prints the local frontend URL when it starts (normally `http://localhost:5173`). The frontend uses `http://localhost:5000/api` by default, which remains a backward-compatible alias to `/api/v1`. To use another API URL, set `VITE_API_URL` in the client environment.
+Vite serves the frontend at `http://localhost:3000` and proxies `/api` requests to `http://localhost:5000`. To use another API URL, set `VITE_API_URL` in the client environment.
 
 ## Useful commands
 
