@@ -1,8 +1,12 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
+import { SAFE_USER_SELECT } from "../utils/session.js";
 import { initiateSTKPush } from "../utils/mpesa.js";
+import { completeSubscriptionPayment, failSubscriptionPayment } from "../utils/subscription.js";
 import { notifyPaymentReceived } from "../utils/notify.js";
 import { generateReceiptPDF } from "../utils/pdf/receipt.pdf.js";
+import { syncInvoice, syncInvoicesForStructure, syncTermInvoices } from "../utils/feeInvoices.js";
+import { getStudentFeePeriods, resolveActiveFeePeriod } from "../utils/feePeriods.js";
 import logger from "../utils/logger.js";
 
  //fee structure
@@ -14,11 +18,65 @@ export const createFeeStructure = async (req, res) => {
       return error(res, "grade, term, year, and amount are required", 400);
     }
     const structure = await prisma.feeStructure.upsert({
-      where: { schoolId_grade_term_year: { schoolId: req.user.schoolId, grade, term, year: Number(year) } },
+      where: { schoolId_grade_term_year: { schoolId: req.user.schoolId, grade, term: String(term), year: Number(year) } },
       update: { amount: Number(amount), description },
-      create: { schoolId: req.user.schoolId, grade, term, year: Number(year), amount: Number(amount), description },
+      create: { schoolId: req.user.schoolId, grade, term: String(term), year: Number(year), amount: Number(amount), description },
     });
-    return success(res, structure, "Fee structure saved");
+    const appliedStudents = await syncInvoicesForStructure(req.user.schoolId, {
+      grade,
+      term: String(term),
+      year: Number(year),
+    });
+    return success(res, { ...structure, appliedStudents }, "Fee structure saved and applied");
+  } catch (err) {
+    return error(res, err.message);
+  }
+};
+
+export const setupTermFees = async (req, res) => {
+  try {
+    const { term, year, structures } = req.body;
+    const termText = String(term).trim();
+    const yearNum = Number(year);
+    const seenGrades = new Set();
+    for (const entry of structures) {
+      if (seenGrades.has(entry.grade)) {
+        return error(res, `Grade "${entry.grade}" appears more than once in this setup.`, 400);
+      }
+      seenGrades.add(entry.grade);
+    }
+
+    const saved = [];
+    let appliedStudents = 0;
+    for (const entry of structures) {
+      const structure = await prisma.feeStructure.upsert({
+        where: { schoolId_grade_term_year: { schoolId: req.user.schoolId, grade: entry.grade, term: termText, year: yearNum } },
+        update: { amount: Number(entry.amount), description: entry.description },
+        create: {
+          schoolId: req.user.schoolId,
+          grade: entry.grade,
+          term: termText,
+          year: yearNum,
+          amount: Number(entry.amount),
+          description: entry.description,
+        },
+      });
+      const applied = await syncInvoicesForStructure(req.user.schoolId, {
+        grade: entry.grade,
+        term: termText,
+        year: yearNum,
+      });
+      saved.push({ ...structure, appliedStudents: applied });
+      appliedStudents += applied;
+    }
+
+    return success(res, {
+      term: termText,
+      year: yearNum,
+      gradesConfigured: saved.length,
+      appliedStudents,
+      structures: saved,
+    }, "Term fee setup saved and applied");
   } catch (err) {
     return error(res, err.message);
   }
@@ -42,6 +100,10 @@ export const deleteFeeStructure = async (req, res) => {
     if (!existing || existing.schoolId !== req.user.schoolId) {
       return error(res, "Record not found", 404);
     }
+    const issuedInvoices = await prisma.feeInvoice.count({ where: { feeStructureId: existing.id } });
+    if (issuedInvoices > 0) {
+      return error(res, `Cannot delete this fee structure because ${issuedInvoices} invoice${issuedInvoices === 1 ? "" : "s"} have already been issued. Update the structure amount instead.`, 409);
+    }
     await prisma.feeStructure.delete({ where: { id: existing.id } });
     return success(res, null, "Fee structure deleted");
   } catch (err) {
@@ -62,6 +124,13 @@ export const recordPayment = async (req, res) => {
     const student = await prisma.student.findUnique({ where: { id: Number(studentId) } });
     if (!student || student.schoolId !== req.user.schoolId) {
       return error(res, "Student not found", 404);
+    }
+    if (mpesaRef) {
+      const duplicate = await prisma.feePayment.findFirst({
+        where: { mpesaRef, student: { schoolId: req.user.schoolId } },
+        select: { id: true },
+      });
+      if (duplicate) return error(res, "A payment with this reference already exists", 400);
     }
     const payment = await prisma.feePayment.create({
       data: {
@@ -85,49 +154,13 @@ export const recordPayment = async (req, res) => {
   }
 };
 
-const syncInvoice = async (studentId, term, year) => {
-  const student = await prisma.student.findUnique({
-    where: { id: studentId },
-    include: { class: true },
-  });
-  if (!student?.class?.grade) return;
-
-  const structure = await prisma.feeStructure.findUnique({
-    where: { schoolId_grade_term_year: { schoolId: student.schoolId, grade: student.class.grade, term, year } },
-  });
-  if (!structure) return;
-
-  const payments = await prisma.feePayment.findMany({
-    where: { studentId, term, year, status: "COMPLETED" },
-  });
-  const totalPaid = payments.reduce((s, p) => s + Number(p.amount), 0);
-  const amountDue = Number(structure.amount);
-  const status = totalPaid >= amountDue ? "PAID" : totalPaid > 0 ? "PARTIAL" : "UNPAID";
-
-  await prisma.feeInvoice.upsert({
-    where: { studentId_term_year: { studentId, term, year } },
-    update: { amountDue, amountPaid: totalPaid, status, feeStructureId: structure.id },
-    create: { studentId, term, year, amountDue, amountPaid: totalPaid, status, feeStructureId: structure.id },
-  });
-};
-
 export const generateInvoices = async (req, res) => {
   try {
     const { term, year } = req.body;
     if (!term || !year) return error(res, "term and year required", 400);
 
-    // Only process students belonging to this school
-    const students = await prisma.student.findMany({
-      where: { schoolId: req.user.schoolId },
-      include: { class: true },
-    });
-    let created = 0;
-    for (const s of students) {
-      if (!s.class?.grade) continue;
-      await syncInvoice(s.id, term, Number(year));
-      created++;
-    }
-    return success(res, { created }, "Invoices generated");
+    const created = await syncTermInvoices(req.user.schoolId, String(term), Number(year));
+    return success(res, { created }, "Invoices synced");
   } catch (err) {
     return error(res, err.message);
   }
@@ -155,7 +188,7 @@ export const getInvoices = async (req, res) => {
 
 export const getDefaulters = async (req, res) => {
   try {
-    const { term, year } = req.query;
+    const { term, year, grade } = req.query;
     if (!term || !year) return error(res, "term and year required", 400);
 
     const invoices = await prisma.feeInvoice.findMany({
@@ -163,7 +196,10 @@ export const getDefaulters = async (req, res) => {
         term,
         year:   Number(year),
         status: { in: ["UNPAID", "PARTIAL"] },
-        student: { schoolId: req.user.schoolId },
+        student: {
+          schoolId: req.user.schoolId,
+          ...(grade ? { class: { grade } } : {}),
+        },
       },
       include: { student: { include: { class: true, parent: true } } },
       orderBy: { amountDue: "desc" },
@@ -186,9 +222,20 @@ export const exportReceipt = async (req, res) => {
     if (req.user.role === "PARENT") {
       const parent = await prisma.parent.findUnique({
         where: { userId: Number(req.user.id) },
-        include: { students: { where: { id: payment.studentId } } },
+        include: { students: { where: { id: payment.studentId, schoolId: req.user.schoolId } } },
       });
       if (!parent || parent.students.length === 0) return error(res, "Payment not found", 404);
+    }
+    if (req.user.role === "STUDENT") {
+      const student = await prisma.student.findUnique({ where: { userId: Number(req.user.id) } });
+      if (
+        !student ||
+        student.id !== payment.studentId ||
+        student.schoolId !== req.user.schoolId ||
+        payment.student.userId !== Number(req.user.id)
+      ) {
+        return error(res, "Payment not found", 404);
+      }
     }
 
     const school = await prisma.schoolSettings.findFirst({ where: { schoolId: req.user.schoolId } });
@@ -210,6 +257,11 @@ export const paybillCallback = async (req, res) => {
     const billRef = body.BillRefNumber ?? body.billRefNumber;
     if (!transId) return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
 
+    const existingTx = await prisma.mpesaTransaction.findUnique({ where: { transId } });
+    if (existingTx?.matchedPaymentId) {
+      return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
+    }
+
     await prisma.mpesaTransaction.upsert({
       where: { transId },
       update: { amount, phone, billRefNumber: billRef, rawPayload: body },
@@ -217,13 +269,21 @@ export const paybillCallback = async (req, res) => {
     });
 
     if (billRef && amount > 0) {
-      const admissionNo = String(billRef).trim();
-      const matchingStudents = admissionNo
-        ? await prisma.student.findMany({
-            where: { admissionNo },
-            select: { id: true, schoolId: true, fullName: true, admissionNo: true },
-          })
-        : [];
+      const rawRef = String(billRef).trim();
+      const qualified = rawRef.match(/^(\d+):(.+)$/);
+      let matchingStudents = [];
+      if (qualified) {
+        const student = await prisma.student.findFirst({
+          where: { schoolId: Number(qualified[1]), admissionNo: qualified[2].trim() },
+          select: { id: true, schoolId: true, fullName: true, admissionNo: true },
+        });
+        matchingStudents = student ? [student] : [];
+      } else if (rawRef) {
+        matchingStudents = await prisma.student.findMany({
+          where: { admissionNo: rawRef },
+          select: { id: true, schoolId: true, fullName: true, admissionNo: true },
+        });
+      }
       const student = matchingStudents.length === 1 ? matchingStudents[0] : null;
 
       if (matchingStudents.length > 1) {
@@ -235,21 +295,36 @@ export const paybillCallback = async (req, res) => {
 
       if (student) {
         const now = new Date();
-        const term = String(Math.ceil((now.getMonth() + 1) / 4) || 1);
-        const payment = await prisma.feePayment.create({
-          data: {
-            studentId: student.id,
-            amount,
-            method: "MPESA",
-            mpesaRef: transId,
-            mpesaPhone: phone,
-            term,
-            year: now.getFullYear(),
-            status: "COMPLETED",
-          },
+        const fallbackTerm = String(Math.ceil((now.getMonth() + 1) / 4) || 1);
+        const studentPeriods = await getStudentFeePeriods(student.id);
+        const period = resolveActiveFeePeriod(studentPeriods, {
+          term: fallbackTerm,
+          year: now.getFullYear(),
         });
-        await syncInvoice(student.id, term, now.getFullYear());
-        notifyPaymentReceived(payment).catch(() => {});
+        const existingPayment = await prisma.feePayment.findFirst({
+          where: { mpesaRef: transId },
+          select: { id: true },
+        });
+        if (!existingPayment) {
+          const payment = await prisma.feePayment.create({
+            data: {
+              studentId: student.id,
+              amount,
+              method: "MPESA",
+              mpesaRef: transId,
+              mpesaPhone: phone,
+              term: period.term,
+              year: period.year,
+              status: "COMPLETED",
+            },
+          });
+          await prisma.mpesaTransaction.update({
+            where: { transId },
+            data: { matchedPaymentId: payment.id },
+          });
+          await syncInvoice(student.id, period.term, period.year);
+          notifyPaymentReceived(payment).catch(() => {});
+        }
       }
     }
 
@@ -275,7 +350,7 @@ export const getPayments = async (req, res) => {
       where,
       include: {
         student: { include: { class: true } },
-        recordedBy: true,
+        recordedBy: { select: SAFE_USER_SELECT },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -307,24 +382,35 @@ export const getStudentFeeStatement = async (req, res) => {
       if (!parent || student.parentId !== parent.id) return error(res, "Student not found", 404);
     }
 
-    const where = { studentId: Number(studentId) };
-    if (term) where.term = term;
-    if (year) where.year = Number(year);
+    const availablePeriods = await getStudentFeePeriods(student.id);
+    let selectedTerm = term ? String(term) : null;
+    let selectedYear = year ? Number(year) : null;
+    if (!term && !year) {
+      const active = resolveActiveFeePeriod(availablePeriods, null);
+      selectedTerm = active?.term ?? null;
+      selectedYear = active?.year ?? null;
+    }
 
     const payments = await prisma.feePayment.findMany({
-      where,
+      where: {
+        studentId: Number(studentId),
+        ...(selectedTerm ? { term: selectedTerm } : {}),
+        ...(selectedYear ? { year: selectedYear } : {}),
+      },
       orderBy: { paymentDate: "desc" },
     });
 
-    // Get fee structure for this student's grade
-    let feeStructure = null;
-    if (term && year && student.class?.grade) {
-      feeStructure = await prisma.feeStructure.findUnique({
-        where: { schoolId_grade_term_year: { schoolId: student.schoolId, grade: student.class.grade, term, year: Number(year) } },
-      });
-    }
-
-    const totalFees = Number(feeStructure?.amount ?? 0);
+    const invoices = await prisma.feeInvoice.findMany({
+      where: {
+        studentId: student.id,
+        ...(selectedTerm ? { term: selectedTerm } : {}),
+        ...(selectedYear ? { year: selectedYear } : {}),
+      },
+      include: { feeStructure: true },
+      orderBy: [{ year: "desc" }, { term: "asc" }],
+    });
+    const totalFees = invoices.reduce((sum, inv) => sum + Number(inv.amountDue), 0);
+    const feeStructure = selectedTerm && selectedYear ? (invoices[0]?.feeStructure ?? null) : null;
     const totalPaid = payments
       .filter(p => p.status === "COMPLETED")
       .reduce((sum, p) => sum + Number(p.amount), 0);
@@ -332,7 +418,12 @@ export const getStudentFeeStatement = async (req, res) => {
 
     return success(res, {
       student,
+      period: selectedTerm && selectedYear
+        ? { term: selectedTerm, year: selectedYear }
+        : null,
+      availablePeriods,
       feeStructure,
+      invoices,
       payments,
       summary: { totalFees, totalPaid, balance },
     }, "Fee statement fetched");
@@ -350,34 +441,30 @@ export const getFeeOverview = async (req, res) => {
     const studentWhere = { schoolId: req.user.schoolId };
     if (grade) studentWhere.class = { grade };
 
-    const students = await prisma.student.findMany({
-      where: studentWhere,
-      include: { class: true },
+    const invoices = await prisma.feeInvoice.findMany({
+      where: {
+        term: String(term),
+        year: Number(year),
+        student: studentWhere,
+      },
+      include: { student: { include: { class: true } } },
     });
 
-    const results = await Promise.all(students.map(async (s) => {
-      const feeStructure = s.class?.grade
-        ? await prisma.feeStructure.findUnique({
-            where: { schoolId_grade_term_year: { schoolId: s.schoolId, grade: s.class.grade, term, year: Number(year) } },
-          })
-        : null;
-
-      const payments = await prisma.feePayment.findMany({
-        where: { studentId: s.id, term, year: Number(year), status: "COMPLETED" },
-      });
-
-      const totalFees = Number(feeStructure?.amount ?? 0);
-      const totalPaid = payments.reduce((sum, p) => sum + Number(p.amount), 0);
-      const balance   = totalFees - totalPaid;
-
+    const results = invoices.map((invoice) => {
+      const totalFees = Number(invoice.amountDue);
+      const totalPaid = Number(invoice.amountPaid);
       return {
-        student: s,
+        invoiceId: invoice.id,
+        student: invoice.student,
         totalFees,
         totalPaid,
-        balance,
-        status: balance <= 0 ? "PAID" : totalPaid > 0 ? "PARTIAL" : "UNPAID",
+        balance: totalFees - totalPaid,
+        status: invoice.status,
       };
-    }));
+    }).sort((a, b) => (
+      String(a.student?.class?.grade ?? '').localeCompare(String(b.student?.class?.grade ?? ''), undefined, { numeric: true })
+      || String(a.student?.fullName ?? '').localeCompare(String(b.student?.fullName ?? ''))
+    ));
 
     return success(res, results, "Fee overview fetched");
   } catch (err) {
@@ -474,7 +561,7 @@ export const getPaymentStatus = async (req, res) => {
   try {
     const { checkoutRequestId } = req.params;
     const payment = await prisma.feePayment.findFirst({
-      where: { mpesaRef: checkoutRequestId },
+      where: { mpesaRef: checkoutRequestId, student: { schoolId: req.user.schoolId } },
       include: { student: true },
     });
     if (!payment || payment.student?.schoolId !== req.user.schoolId) {
@@ -485,6 +572,9 @@ export const getPaymentStatus = async (req, res) => {
       if (!parent || payment.student.parentId !== parent.id) {
         return error(res, "Payment not found", 404);
       }
+    }
+    if (req.user.role === "STUDENT" && payment.student.userId !== Number(req.user.id)) {
+      return error(res, "Payment not found", 404);
     }
     return success(res, {
       status: payment.status,
@@ -516,7 +606,30 @@ export const mpesaCallback = async (req, res) => {
       include: { student: true },
     });
 
-    if (!payment) return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
+    if (!payment) {
+      const subscriptionPayment = await prisma.subscriptionPayment.findUnique({
+        where: { checkoutRequestId },
+      });
+      if (!subscriptionPayment) return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
+
+      if (resultCode === 0) {
+        const items = stk.CallbackMetadata?.Item ?? [];
+        const receipt = items.find(i => i.Name === "MpesaReceiptNumber")?.Value ?? checkoutRequestId;
+        const callbackAmount = Number(items.find(i => i.Name === "Amount")?.Value ?? 0);
+        await completeSubscriptionPayment(subscriptionPayment.id, {
+          receipt,
+          amount: callbackAmount > 0 ? callbackAmount : null,
+        });
+      } else {
+        const reason = resultCode === 1032
+          ? "Payment cancelled by user"
+          : resultCode === 1037
+          ? "Payment timed out"
+          : `Payment failed (code ${resultCode})`;
+        await failSubscriptionPayment(subscriptionPayment.id, reason);
+      }
+      return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
+    }
 
     if (resultCode === 0) {
       // Payment successful — extract M-Pesa receipt number

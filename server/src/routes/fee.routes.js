@@ -1,6 +1,6 @@
 import express from "express";
 import {
-  createFeeStructure, getFeeStructures, deleteFeeStructure,
+  createFeeStructure, setupTermFees, getFeeStructures, deleteFeeStructure,
   recordPayment, getPayments, getStudentFeeStatement, getFeeOverview,
   initiateMpesaPayment, mpesaCallback, getPaymentStatus,
   generateInvoices, getInvoices, getDefaulters, exportReceipt, paybillCallback,
@@ -14,15 +14,16 @@ const router = express.Router();
 
 // Fee structures (admin only)
 router.post("/structures",        protect, authorize("ADMIN"), validate(schemas.createFeeStructure), createFeeStructure);
-router.get("/structures",         protect, authorize("ADMIN", "TEACHER"), getFeeStructures);
+router.post("/structures/bulk",   protect, authorize("ADMIN"), validate(schemas.setupTermFees), setupTermFees);
+router.get("/structures",         protect, authorize("ADMIN"), getFeeStructures);
 router.delete("/structures/:id",  protect, authorize("ADMIN"), validateParams(schemas.idParams), deleteFeeStructure);
 
 // Payments
 router.post("/payments",          protect, authorize("ADMIN"), validate(schemas.recordPayment), recordPayment);
-router.get("/payments",           protect, authorize("ADMIN", "TEACHER"), validateQuery(schemas.feeQuery), getPayments);
+router.get("/payments",           protect, authorize("ADMIN"), validateQuery(schemas.feeQuery), getPayments);
 
 // Overview (all students with balances)
-router.get("/overview",           protect, authorize("ADMIN", "TEACHER"), validateQuery(schemas.feeQuery), getFeeOverview);
+router.get("/overview",           protect, authorize("ADMIN"), validateQuery(schemas.feeQuery), getFeeOverview);
 
 // Student fee statement (student can view own, parent can view child's, admin/teacher all)
 router.get("/statement/:studentId", protect, validateParams(schemas.studentIdParams), getStudentFeeStatement);
@@ -38,8 +39,8 @@ router.post("/mpesa/callback", verifyMpesaSignature, mpesaCallback);
 router.post("/mpesa/paybill",  verifyMpesaSignature, paybillCallback);
 
 router.post("/invoices/generate", protect, authorize("ADMIN"), validate(schemas.generateInvoices), generateInvoices);
-router.get("/invoices", protect, authorize("ADMIN", "TEACHER"), validateQuery(schemas.feeQuery), getInvoices);
-router.get("/defaulters", protect, authorize("ADMIN", "TEACHER"), validateQuery(schemas.feeQuery), getDefaulters);
+router.get("/invoices", protect, authorize("ADMIN"), validateQuery(schemas.feeQuery), getInvoices);
+router.get("/defaulters", protect, authorize("ADMIN"), validateQuery(schemas.feeQuery), getDefaulters);
 router.get("/receipt/:paymentId/pdf", protect, validateParams(schemas.paymentIdParams), exportReceipt);
 
 export default router;
