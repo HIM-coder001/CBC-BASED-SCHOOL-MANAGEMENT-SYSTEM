@@ -3,7 +3,7 @@ import prisma from "../../prisma/client.js";
 
 const AT_URL = "https://api.africastalking.com/version1/messaging";
 
-export const sendSMS = async (phone, message, template = "general") => {
+export const sendSMS = async (phone, message, template = "general", schoolId = null) => {
   const normalized = normalizePhone(phone);
   if (!normalized) return { ok: false, error: "Invalid phone" };
 
@@ -40,6 +40,7 @@ export const sendSMS = async (phone, message, template = "general") => {
 
   await prisma.notificationLog.create({
     data: {
+      schoolId,
       channel: "SMS",
       recipient: normalized,
       template,
@@ -60,8 +61,10 @@ export const normalizePhone = (phone) => {
   return p.length >= 12 ? p : null;
 };
 
-export const getSmsSettings = async () => {
-  const s = await prisma.schoolSettings.findFirst();
+export const getSmsSettings = async (schoolId) => {
+  const s = schoolId
+    ? await prisma.schoolSettings.findFirst({ where: { schoolId } })
+    : null;
   return {
     enabled: s?.smsEnabled ?? false,
     absenceAlerts: s?.smsAbsenceAlerts ?? true,
