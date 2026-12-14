@@ -22,7 +22,7 @@ export const exportStudents = async (req, res) => {
     }));
 
     res.setHeader("Content-Type", "application/json");
-    res.setHeader("Content-Disposition", "attachment; filename=nemis-students.json");
+    res.setHeader("Content-Disposition", "attachment; filename=upi-students.json");
     return res.send(JSON.stringify(rows, null, 2));
   } catch (err) {
     return error(res, err.message);
@@ -45,7 +45,7 @@ export const exportTeachers = async (req, res) => {
     }));
 
     res.setHeader("Content-Type", "application/json");
-    res.setHeader("Content-Disposition", "attachment; filename=nemis-teachers.json");
+    res.setHeader("Content-Disposition", "attachment; filename=upi-teachers.json");
     return res.send(JSON.stringify(rows, null, 2));
   } catch (err) {
     return error(res, err.message);
