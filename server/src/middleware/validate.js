@@ -1,4 +1,9 @@
 import { z } from "zod";
+import { KJSEA_LEVEL_CODES } from "../utils/kjsea.js";
+
+const assessmentScoreSchema = z.enum(KJSEA_LEVEL_CODES, {
+  errorMap: () => ({ message: "Score must be a KJSEA performance level (EE1–BE2)" }),
+});
 
 /**
  * Express middleware factory.
@@ -56,8 +61,8 @@ export const validateQuery = (schema) => validateRequest({ query: schema });
 const email    = z.string().email("Invalid email format").toLowerCase().trim();
 const password = z.string().min(10, "Password must be at least 10 characters");
 const phone    = z.string().min(7, "Invalid phone number").trim();
-const role     = z.enum(["ADMIN", "TEACHER", "STUDENT", "PARENT"], {
-  errorMap: () => ({ message: "Role must be ADMIN, TEACHER, STUDENT, or PARENT" }),
+const role     = z.enum(["PLATFORM_ADMIN", "ADMIN", "TEACHER", "STUDENT", "PARENT"], {
+  errorMap: () => ({ message: "Role must be ADMIN, TEACHER, STUDENT, PARENT, or PLATFORM_ADMIN" }),
 });
 const positiveInt = z.coerce.number().int().positive();
 const optPositiveInt = z.preprocess(
@@ -114,7 +119,8 @@ export const schemas = {
   forgotPassword: z.object({ email }),
 
   resetPassword: z.object({
-    token:    z.string().min(1, "Token is required"),
+    email,
+    code:     z.string().trim().regex(/^\d{6}$/, "Reset code must be 6 digits"),
     password,
   }),
 
@@ -222,6 +228,10 @@ export const schemas = {
     occupation: z.string().trim().optional(),
   })),
 
+  linkParentStudents: z.object({
+    studentIds: z.array(z.coerce.number().int().positive()).max(500),
+  }),
+
   // ── Attendance ────────────────────────────────────────────────────────────
 
   createAttendance: z.object({
@@ -233,6 +243,20 @@ export const schemas = {
     term:      z.string().min(1, "Term is required").trim(),
     year:      z.coerce.number().int().min(2000).max(2100),
     remarks:   z.string().trim().optional(),
+  }),
+
+  bulkAttendance: z.object({
+    classId: positiveInt,
+    date:    dateOnly,
+    term:    z.string().trim().min(1, "Term is required"),
+    year:    yearNumber,
+    records: z.array(z.object({
+      studentId: positiveInt,
+      status: z.enum(["PRESENT", "ABSENT", "LATE", "EXCUSED"], {
+        errorMap: () => ({ message: "Status must be PRESENT, ABSENT, LATE, or EXCUSED" }),
+      }),
+      remarks: z.string().trim().optional(),
+    })).min(1, "At least one learner is required").max(1000),
   }),
 
   updateAttendance: nonEmptyUpdate(z.object({
@@ -248,7 +272,7 @@ export const schemas = {
     dueDate:     z.coerce.date({ errorMap: () => ({ message: "Invalid due date" }) })
                    .refine((d) => d > new Date(), "Due date must be in the future"),
     term:        z.string().min(1, "Term is required").trim(),
-    teacherId:   positiveInt,
+    teacherId:   optPositiveInt,
     classId:     positiveInt,
   }),
 
@@ -256,24 +280,35 @@ export const schemas = {
 
   createAssessment: z.object({
     studentId:      positiveInt,
-    subStrandId:    positiveInt,
-    score:          z.enum(["EE", "ME", "AE", "BE"], {
-                      errorMap: () => ({ message: "Score must be EE, ME, AE, or BE" }),
-                    }),
+    learningAreaId: positiveInt,
+    score:          assessmentScoreSchema,
     term:           z.string().min(1, "Term is required").trim(),
     assessmentType: z.enum(["FORMATIVE", "SUMMATIVE", "PRACTICAL", "PROJECT"]).optional(),
   }),
 
   bulkCreateAssessments: z.object({
-    subStrandId:    positiveInt,
+    learningAreaId: positiveInt,
     term:           z.string().min(1, "Term is required").trim(),
     assessmentType: z.enum(["FORMATIVE", "SUMMATIVE", "PRACTICAL", "PROJECT"]).optional(),
     entries: z.array(z.object({
       studentId: positiveInt,
-      score:     z.enum(["EE", "ME", "AE", "BE"], {
-                   errorMap: () => ({ message: "Score must be EE, ME, AE, or BE" }),
-                 }),
+      score:     assessmentScoreSchema,
     })).min(1, "At least one entry is required"),
+  }),
+
+  saveAssessmentMatrix: z.object({
+    term:           z.string().min(1, "Term is required").trim(),
+    assessmentType: z.enum(["FORMATIVE", "SUMMATIVE", "PRACTICAL", "PROJECT"]).optional(),
+    entries: z.array(z.object({
+      studentId:      positiveInt,
+      learningAreaId: positiveInt,
+      score:          assessmentScoreSchema,
+    })).min(1, "At least one entry is required").max(12000, "Too many assessment entries in one save"),
+  }),
+
+  assessmentMarkbookQuery: z.object({
+    classId: positiveInt,
+    term:    z.string().min(1, "Term is required").trim().max(50),
   }),
 
   // ── Fees ──────────────────────────────────────────────────────────────────
@@ -284,6 +319,16 @@ export const schemas = {
     year:        z.coerce.number().int().min(2000).max(2100),
     amount:      z.coerce.number().positive("Amount must be positive"),
     description: z.string().trim().optional(),
+  }),
+
+  setupTermFees: z.object({
+    term: z.string().trim().min(1, "Term is required").max(50),
+    year: yearNumber,
+    structures: z.array(z.object({
+      grade:       z.string().trim().min(1, "Grade is required").max(100),
+      amount:      z.coerce.number().positive("Amount must be positive"),
+      description: z.string().trim().max(500).optional(),
+    })).min(1, "Add at least one grade amount").max(100),
   }),
 
   recordPayment: z.object({
@@ -340,7 +385,10 @@ export const schemas = {
   generateReportCard: z.object({
     studentId:        positiveInt,
     term:             z.string().min(1, "Term is required").trim(),
-    year:             z.string().regex(/^\d{4}$/, "Year must be a four-digit year").trim(),
+    year:             z.preprocess(
+                        (value) => typeof value === "number" ? String(value) : value,
+                        z.string().trim().regex(/^\d{4}$/, "Year must be a four-digit year")
+                      ),
     teacherRemark:    z.string().trim().optional(),
     principalRemark:  z.string().trim().optional(),
     strengths:        z.string().trim().optional(),
@@ -372,7 +420,7 @@ export const schemas = {
   }),
 
   updateAssessment: nonEmptyUpdate(z.object({
-    score: z.enum(["EE", "ME", "AE", "BE"]).optional(),
+    score: assessmentScoreSchema.optional(),
     assessmentType: z.enum(["FORMATIVE", "SUMMATIVE", "PRACTICAL", "PROJECT"]).optional(),
   })),
 
@@ -644,8 +692,11 @@ export const schemas = {
   }),
 
   updateCompetency: nonEmptyUpdate(z.object({
+    code: z.string().trim().min(1).max(100).optional(),
     name: z.string().trim().min(1).max(200).optional(),
-    description: optionalText(20000),
+    description: z.string().trim().min(1).max(20000).optional(),
+    grade: z.string().trim().min(1).max(50).optional(),
+    learningAreaId: positiveInt.optional(),
     level: z.enum(["DEVELOPING", "PROFICIENT", "ADVANCED", "MASTERED"]).optional(),
     evidence: optionalText(20000),
   })),
@@ -665,6 +716,13 @@ export const schemas = {
   studentAssignmentParams: z.object({ assignmentId: positiveInt, studentId: positiveInt }),
   paymentIdParams: idParams("paymentId"),
   reportCardIdParams: idParams("reportCardId"),
+  reportCardsQuery: z.object({
+    search: z.string().trim().max(200).optional(),
+    grade: optionalText(50),
+    classId: optPositiveInt,
+    term: optionalText(50),
+    year: optionalYear,
+  }),
   parentIdParams: idParams("parentId"),
   messageIdParams: idParams("id"),
   settingsIdParams: idParams("settingsId"),
@@ -677,9 +735,25 @@ export const schemas = {
   checkoutRequestIdParams: z.object({ checkoutRequestId: z.string().trim().min(1).max(200) }),
   jobIdParams: z.object({ jobId: z.string().uuid() }),
 
+  initiateSubscriptionPayment: z.object({
+    planCode: z.enum(["MSINGI", "SHULE", "TAASISI"]),
+    termId: positiveInt,
+    phone: z.string().trim().min(7, "Enter a valid M-Pesa phone number").max(20),
+  }),
+
+  recordManualSubscriptionPayment: z.object({
+    schoolId: positiveInt,
+    planCode: z.enum(["MSINGI", "SHULE", "TAASISI"]),
+    termId: positiveInt,
+    reference: z.string().trim().min(3, "Payment reference is required").max(100),
+    method: z.enum(["MPESA", "BANK", "CASH"]).optional(),
+    notes: optionalText(500),
+  }),
+
   studentsQuery: z.object({
     search: z.string().trim().max(200).optional(),
     grade: z.string().trim().max(50).optional(),
+    classId: optPositiveInt,
     page: z.coerce.number().int().positive().optional(),
     limit: z.coerce.number().int().positive().optional(),
   }),
@@ -704,12 +778,41 @@ export const schemas = {
     settingsId: optPositiveInt,
   }),
 
+  timetableVersionQuery: z.object({
+    classId: optPositiveInt,
+  }),
+
+  timetableExportQuery: z.object({
+    classId: optPositiveInt,
+  }),
+
   substitutionsQuery: z.object({
     date: dateOnly.optional(),
   }),
 
   teacherQuery: z.object({
     search: z.string().trim().max(200).optional(),
+    classId: z.preprocess(
+      (value) => value === "" || value == null ? undefined : value,
+      z.union([z.literal("unassigned"), z.coerce.number().int().positive()]).optional(),
+    ),
+    subject: optionalText(100),
+  }),
+
+  parentsQuery: z.object({
+    search: z.string().trim().max(200).optional(),
+    linked: z.preprocess(
+      (value) => value === "" || value == null ? undefined : value,
+      z.enum(["linked", "unlinked"]).optional(),
+    ),
+  }),
+
+  userQuery: z.object({
+    search: z.string().trim().max(200).optional(),
+    role: z.preprocess(
+      (value) => value === "" || value == null ? undefined : value,
+      z.enum(["ADMIN", "TEACHER", "STUDENT", "PARENT"]).optional(),
+    ),
   }),
 
   assessmentsQuery: z.object({
