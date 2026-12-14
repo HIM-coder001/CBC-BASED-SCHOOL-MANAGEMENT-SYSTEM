@@ -1,9 +1,10 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import Layout from '../components/Layout'
 import { Card, Button, Select, Alert, EmptyState, SkeletonTable, PageHeader, Badge, Modal } from '../components/ui'
-import { assessmentAPI, exportAPI, classAPI, learningAreaAPI, studentAPI } from '../api'
+import { assessmentAPI, exportAPI, classAPI, studentAPI, apiErrorMessage } from '../api'
 import { useAuthStore } from '../store'
-import { BarChart3, Download, Search, ClipboardEdit, ChevronDown, X } from 'lucide-react'
+import { notifySuccess } from '../utils/toast'
+import { BarChart3, Download, Search, ClipboardEdit, ChevronDown, X, Upload } from 'lucide-react'
 
 // ── Searchable combobox ───────────────────────────────────────────────────
 function Combobox({ label, required, value, onChange, options = [], placeholder = 'Type to search…', disabled = false }) {
@@ -100,15 +101,37 @@ function Combobox({ label, required, value, onChange, options = [], placeholder 
   )
 }
 
-const SCORE_BADGE  = { EE: 'success', ME: 'info', AE: 'warning', BE: 'danger' }
-const SCORE_LABEL  = { EE: 'Exceeds Expectations', ME: 'Meets Expectations', AE: 'Approaches Expectations', BE: 'Below Expectations' }
-const SCORE_OPTIONS = [
-  { value: '', label: '— skip —' },
-  { value: 'EE', label: 'EE — Exceeds Expectations' },
-  { value: 'ME', label: 'ME — Meets Expectations' },
-  { value: 'AE', label: 'AE — Approaches Expectations' },
-  { value: 'BE', label: 'BE — Below Expectations' },
+const SCORE_BADGE_BY_BAND = { EE: 'success', ME: 'info', AE: 'warning', BE: 'danger' }
+const SCORE_SELECT_BY_BAND = {
+  EE: 'bg-emerald-50 border-emerald-300 text-emerald-700',
+  ME: 'bg-blue-50 border-blue-300 text-blue-700',
+  AE: 'bg-amber-50 border-amber-300 text-amber-700',
+  BE: 'bg-red-50 border-red-300 text-red-700',
+}
+const scoreBand = (score) => String(score ?? '').slice(0, 2)
+const scoreBadge = (score) => SCORE_BADGE_BY_BAND[scoreBand(score)] ?? 'gray'
+const normalizeGrade = (grade) => String(grade ?? '').trim().toLowerCase().replace(/^grade\s*/, '')
+const SCORE_LEVELS = [
+  { code: 'EE1', label: 'Exceeding Expectations 1', points: 8 },
+  { code: 'EE2', label: 'Exceeding Expectations 2', points: 7 },
+  { code: 'ME1', label: 'Meeting Expectations 1', points: 6 },
+  { code: 'ME2', label: 'Meeting Expectations 2', points: 5 },
+  { code: 'AE1', label: 'Approaching Expectations 1', points: 4 },
+  { code: 'AE2', label: 'Approaching Expectations 2', points: 3 },
+  { code: 'BE1', label: 'Below Expectations 1', points: 2 },
+  { code: 'BE2', label: 'Below Expectations 2', points: 1 },
 ]
+const VALID_LEVEL_CODES = new Set(SCORE_LEVELS.map(lvl => lvl.code))
+const LEGACY_SCORE_MAP = { EE: 'EE1', ME: 'ME1', AE: 'AE1', BE: 'BE1' }
+const normalizeScore = (score) => {
+  const raw = String(score ?? '').trim().toUpperCase()
+  return LEGACY_SCORE_MAP[raw] ?? raw
+}
+const SCORE_POINTS = {
+  ...Object.fromEntries(SCORE_LEVELS.map(lvl => [lvl.code, lvl.points])),
+  EE: 8, ME: 6, AE: 4, BE: 2,
+}
+const PAGE_SIZE = 50
 
 export default function Grades() {
   const { user } = useAuthStore()
@@ -118,56 +141,61 @@ export default function Grades() {
   const [grades, setGrades]   = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError]     = useState('')
-  const [filters, setFilters] = useState({ term: '', year: '' })
+  const [filters, setFilters] = useState({ term: '' })
   const [search, setSearch]   = useState('')
 
-  // ── Bulk entry state ──────────────────────────────────────────────────────
-  const [showBulk, setShowBulk]           = useState(false)
-  const [bulkStep, setBulkStep]           = useState(1)          // 1 | 2 | 3
-  const [bulkError, setBulkError]         = useState('')
+  // ── Markbook state ────────────────────────────────────────────────────────
+  const [showBulk, setShowBulk]             = useState(false)
+  const [bulkStep, setBulkStep]             = useState(1)          // 1 | 2
+  const [bulkError, setBulkError]           = useState('')
   const [bulkSubmitting, setBulkSubmitting] = useState(false)
+  const [loadingMarkbook, setLoadingMarkbook] = useState(false)
 
   // step 1 selections
-  const [classes, setClasses]             = useState([])
-  const [learningAreas, setLearningAreas] = useState([])
-  const [selClassId, setSelClassId]       = useState('')
-  const [selTerm, setSelTerm]             = useState('')
-  const [selAreaId, setSelAreaId]         = useState('')
+  const [classes, setClasses]     = useState([])
+  const [selClassId, setSelClassId] = useState('')
+  const [selTerm, setSelTerm]       = useState('')
 
-  // step 2 selections
-  const [selStrandId, setSelStrandId]     = useState('')
-  const [selSubStrandId, setSelSubStrandId] = useState('')
+  // step 2 markbook data
+  const [markbook, setMarkbook] = useState(null)
+  const [scores, setScores]     = useState({})
+  const [studentSearch, setStudentSearch] = useState('')
+  const [rowPage, setRowPage] = useState(1)
+  const [fillAreaId, setFillAreaId] = useState('')
+  const [fillLevel, setFillLevel] = useState('')
 
-  // step 3 — rows: [{ studentId, fullName, admissionNo, score }]
-  const [bulkRows, setBulkRows]           = useState([])
-
-  // ── Derived curriculum lists ──────────────────────────────────────────────
-  const selectedClass  = classes.find(c => String(c.id) === String(selClassId))
-  const classGrade     = selectedClass?.grade ?? null
-  // Only show learning areas matching the selected class's grade
-  const filteredAreas  = classGrade
-    ? learningAreas.filter(a => a.grade === classGrade)
-    : learningAreas
-  const selectedArea   = filteredAreas.find(a => String(a.id) === String(selAreaId))
-  const strands        = selectedArea?.strands ?? []
-  const selectedStrand = strands.find(s => String(s.id) === String(selStrandId))
-  const subStrands     = selectedStrand?.subStrands ?? []
+  // import modal state
+  const [showImport, setShowImport] = useState(false)
+  const [importClassId, setImportClassId] = useState('')
+  const [importTerm, setImportTerm] = useState('')
+  const [importFile, setImportFile] = useState(null)
+  const [importDownloading, setImportDownloading] = useState(false)
+  const [importUploading, setImportUploading] = useState(false)
+  const [importError, setImportError] = useState('')
+  const [importResult, setImportResult] = useState(null)
 
   // ── Load support data on mount ────────────────────────────────────────────
   useEffect(() => {
     fetchGrades()
     if (canEnter) {
-      classAPI.getAll().then(r => setClasses(r.data.data ?? [])).catch(() => {})
-      learningAreaAPI.getAll().then(r => setLearningAreas(r.data.data ?? [])).catch(() => {})
+      const loadSupport = async () => {
+        try {
+          const classesRes = await classAPI.getAll()
+          setClasses(classesRes.data?.data ?? [])
+        } catch (err) {
+          setError(apiErrorMessage(err, 'Failed to load classes.'))
+        }
+      }
+      loadSupport()
     }
   }, [user])
 
   const fetchGrades = async (f = filters) => {
     try {
       setLoading(true)
+      setError('')
       const params = {}
       if (f.term) params.term = f.term
-      if (f.year) params.year = f.year
       // For STUDENT role, scope to their own studentId
       if (user?.role === 'STUDENT') {
         const { data: me } = await studentAPI.getMe()
@@ -175,7 +203,7 @@ export default function Grades() {
       }
       const { data } = await assessmentAPI.getAll(params)
       setGrades(data.data?.assessments ?? data.data ?? [])
-    } catch { setError('Failed to load grades.') }
+    } catch (err) { setError(apiErrorMessage(err, 'Failed to load grades.')) }
     finally { setLoading(false) }
   }
 
@@ -186,61 +214,204 @@ export default function Grades() {
       const url = URL.createObjectURL(new Blob([res.data]))
       const a = document.createElement('a'); a.href = url; a.download = `grades.${format}`
       document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url)
-    } catch { setError('Export failed.') }
+    } catch (err) { setError(apiErrorMessage(err, 'Export failed.')) }
   }
 
-  // ── Bulk modal helpers ────────────────────────────────────────────────────
+  // ── Import helpers ────────────────────────────────────────────────────────
+  const openImportModal = () => {
+    setImportClassId('')
+    setImportTerm('')
+    setImportFile(null)
+    setImportError('')
+    setImportResult(null)
+    setShowImport(true)
+  }
+
+  const handleDownloadTemplate = async () => {
+    if (!importClassId || !importTerm) {
+      setImportError('Select a class and term first.'); return
+    }
+    setImportDownloading(true); setImportError('')
+    try {
+      const res = await assessmentAPI.downloadTemplate({ classId: importClassId, term: importTerm })
+      const url = URL.createObjectURL(new Blob([res.data]))
+      const a = document.createElement('a')
+      const klass = classes.find(c => String(c.id) === String(importClassId))
+      const safeName = String(klass?.name ?? 'class').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '')
+      a.href = url
+      a.download = `marks-template-${safeName || importClassId}-term-${importTerm}.xlsx`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setImportError(apiErrorMessage(err, 'Failed to download the marks template.'))
+    } finally {
+      setImportDownloading(false)
+    }
+  }
+
+  const handleImportMarks = async () => {
+    if (!importClassId || !importTerm) {
+      setImportError('Select a class and term.'); return
+    }
+    if (!importFile) {
+      setImportError('Choose an .xlsx or .csv file to import.'); return
+    }
+    setImportUploading(true); setImportError(''); setImportResult(null)
+    try {
+      const { data } = await assessmentAPI.importMarks(importFile, {
+        classId: importClassId,
+        term: importTerm,
+      })
+      const result = data.data ?? {}
+      setImportResult(result)
+      fetchGrades()
+      if ((result.total ?? 0) > 0) {
+        notifySuccess(data.message || `Imported ${result.total} marks.`)
+      }
+    } catch (err) {
+      setImportError(apiErrorMessage(err, 'Failed to import marks.'))
+    } finally {
+      setImportUploading(false)
+    }
+  }
+
+  // ── Markbook helpers ──────────────────────────────────────────────────────
   const openBulk = () => {
     setBulkStep(1); setBulkError('')
-    setSelClassId(''); setSelTerm(''); setSelAreaId('')
-    setSelStrandId(''); setSelSubStrandId(''); setBulkRows([])
+    setSelClassId(''); setSelTerm('')
+    setMarkbook(null); setScores({})
+    setStudentSearch(''); setRowPage(1)
+    setFillAreaId(''); setFillLevel('')
     setShowBulk(true)
   }
 
-  const goToStep2 = () => {
-    if (!selClassId || !selTerm || !selAreaId) {
-      setBulkError('Please select a class, term, and learning area.'); return
-    }
-    setBulkError(''); setSelStrandId(''); setSelSubStrandId('')
-    setBulkStep(2)
-  }
-
-  const goToStep3 = async () => {
-    if (!selStrandId || !selSubStrandId) {
-      setBulkError('Please select a strand and sub-strand.'); return
+  const openMarkbook = async () => {
+    if (!selClassId || !selTerm) {
+      setBulkError('Please select a class and term.'); return
     }
     setBulkError('')
-    // Load students for the selected class
+    setLoadingMarkbook(true)
     try {
-      const { data } = await classAPI.getAll()
-      const cls = (data.data ?? []).find(c => String(c.id) === String(selClassId))
-      const students = cls?.students ?? []
-      setBulkRows(students.map(s => ({ studentId: s.id, fullName: s.fullName, admissionNo: s.admissionNo, score: '' })))
-      setBulkStep(3)
-    } catch { setBulkError('Failed to load students for this class.') }
+      const { data } = await assessmentAPI.getMarkbook({ classId: selClassId, term: selTerm })
+      const payload = data.data
+      const baseline = {}
+      for (const assessment of payload.assessments ?? []) {
+        baseline[`${assessment.studentId}:${assessment.learningAreaId}`] = normalizeScore(assessment.score)
+      }
+      setMarkbook({
+        classInfo: payload.class,
+        students: payload.students ?? [],
+        learningAreas: payload.learningAreas ?? [],
+        baseline,
+      })
+      setScores({ ...baseline })
+      setStudentSearch(''); setRowPage(1)
+      setFillAreaId(''); setFillLevel('')
+      setBulkStep(2)
+    } catch (err) {
+      setBulkError(apiErrorMessage(err, 'Failed to load markbook.'))
+    } finally {
+      setLoadingMarkbook(false)
+    }
   }
 
-  const handleBulkScoreChange = (studentId, score) => {
-    setBulkRows(rows => rows.map(r => r.studentId === studentId ? { ...r, score } : r))
+  const handleCellChange = (studentId, learningAreaId, rawValue) => {
+    const value = String(rawValue ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3)
+    setScores(prev => ({ ...prev, [`${studentId}:${learningAreaId}`]: value }))
   }
 
-  const handleBulkSubmit = async () => {
-    const entries = bulkRows.filter(r => r.score !== '')
-    if (entries.length === 0) { setBulkError('Please enter at least one score.'); return }
+  const handleCellKeyDown = (event, rowIndex, colIndex) => {
+    if (!['Enter', 'ArrowDown', 'ArrowUp'].includes(event.key)) return
+    event.preventDefault()
+    const nextRow = event.key === 'ArrowUp' ? rowIndex - 1 : rowIndex + 1
+    const target = document.querySelector(`[data-markbook-cell="${nextRow}:${colIndex}"]`)
+    if (target) {
+      target.focus()
+      target.select?.()
+    }
+  }
+
+  const filteredStudents = useMemo(() => {
+    if (!markbook) return []
+    const q = studentSearch.trim().toLowerCase()
+    if (!q) return markbook.students
+    return markbook.students.filter(student =>
+      student.fullName?.toLowerCase().includes(q) ||
+      student.admissionNo?.toLowerCase().includes(q)
+    )
+  }, [markbook, studentSearch])
+
+  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE))
+  const safePage = Math.min(rowPage, totalPages)
+  const pageStudents = filteredStudents.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+
+  const invalidCount = useMemo(
+    () => Object.values(scores).filter(value => value && !VALID_LEVEL_CODES.has(String(value).toUpperCase())).length,
+    [scores]
+  )
+
+  const changedEntries = useMemo(() => {
+    if (!markbook) return []
+    const entries = []
+    for (const student of markbook.students) {
+      for (const area of markbook.learningAreas) {
+        const key = `${student.id}:${area.id}`
+        const value = normalizeScore(scores[key])
+        if (!value) continue
+        if (value !== markbook.baseline[key]) {
+          entries.push({ studentId: student.id, learningAreaId: area.id, score: value })
+        }
+      }
+    }
+    return entries
+  }, [scores, markbook])
+
+  const applyColumnFill = () => {
+    if (!markbook) return
+    if (!fillAreaId || !fillLevel) {
+      setBulkError('Choose a learning area and a KJSEA level to fill.'); return
+    }
+    setBulkError('')
+    setScores(prev => {
+      const next = { ...prev }
+      for (const student of markbook.students) {
+        next[`${student.id}:${fillAreaId}`] = fillLevel
+      }
+      return next
+    })
+  }
+
+  const resetChanges = () => {
+    if (!markbook) return
+    setScores({ ...markbook.baseline })
+    setBulkError('')
+  }
+
+  const handleMatrixSave = async () => {
+    if (invalidCount > 0) {
+      setBulkError(`Fix ${invalidCount} invalid cell${invalidCount === 1 ? '' : 's'}. Use EE1–EE2, ME1–ME2, AE1–AE2, or BE1–BE2.`)
+      return
+    }
+    if (changedEntries.length === 0) {
+      setBulkError('No changes to save.'); return
+    }
     setBulkSubmitting(true); setBulkError('')
     try {
-      const { data } = await assessmentAPI.bulkCreate({
-        subStrandId: Number(selSubStrandId),
+      const { data } = await assessmentAPI.saveMatrix({
         term: selTerm,
-        entries: entries.map(e => ({ studentId: e.studentId, score: e.score })),
+        entries: changedEntries,
       })
+      const result = data.data ?? {}
       setShowBulk(false)
       fetchGrades()
-      // brief success feedback via the page error state (green)
-      setError(`✓ Saved ${data.data.created} assessment${data.data.created !== 1 ? 's' : ''}.`)
-      setTimeout(() => setError(''), 4000)
+      notifySuccess(
+        `Saved ${result.total ?? changedEntries.length} result${(result.total ?? changedEntries.length) === 1 ? '' : 's'}` +
+        (result.updated ? ` (${result.updated} updated)` : '') + '.'
+      )
     } catch (err) {
-      setBulkError(err.response?.data?.message ?? 'Failed to save assessments.')
+      setBulkError(apiErrorMessage(err, 'Failed to save assessments.'))
     } finally {
       setBulkSubmitting(false)
     }
@@ -262,16 +433,21 @@ export default function Grades() {
       <div className="space-y-6">
         <PageHeader
           title="Grades & Assessments"
-          subtitle="CBC competency scores"
+          subtitle="KJSEA 8-level results by learning area"
           actions={
             <div className="flex gap-2 flex-wrap">
               {canEnter && (
-                <Button onClick={openBulk}>
-                  <ClipboardEdit className="w-4 h-4" />Enter Marks
-                </Button>
+                <>
+                  <Button variant="secondary" onClick={openImportModal}>
+                    <Upload className="w-4 h-4" />Import Marks
+                  </Button>
+                  <Button onClick={openBulk}>
+                    <ClipboardEdit className="w-4 h-4" />Enter Marks
+                  </Button>
+                  <Button variant="secondary" onClick={() => handleExport('csv')}><Download className="w-4 h-4" />CSV</Button>
+                  <Button variant="secondary" onClick={() => handleExport('excel')}><Download className="w-4 h-4" />Excel</Button>
+                </>
               )}
-              <Button variant="secondary" onClick={() => handleExport('csv')}><Download className="w-4 h-4" />CSV</Button>
-              <Button variant="secondary" onClick={() => handleExport('excel')}><Download className="w-4 h-4" />Excel</Button>
             </div>
           }
         />
@@ -284,11 +460,9 @@ export default function Grades() {
 
         {/* Filters */}
         <Card>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
             <Select label="Term" value={filters.term} onChange={e => setFilters({...filters, term: e.target.value})}
               options={[{value:'1',label:'Term 1'},{value:'2',label:'Term 2'},{value:'3',label:'Term 3'}]} />
-            <Select label="Year" value={filters.year} onChange={e => setFilters({...filters, year: e.target.value})}
-              options={[{value:'2025',label:'2025'},{value:'2026',label:'2026'}]} />
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
               <input type="text" placeholder="Search by student name…" value={search}
@@ -299,22 +473,20 @@ export default function Grades() {
         </Card>
 
         {/* Score legend */}
-        <div className="flex flex-wrap gap-3">
-          {Object.entries(SCORE_LABEL).map(([k, v]) => (
-            <div key={k} className="flex items-center gap-2 bg-white border border-surface-200 rounded-xl px-3 py-1.5 shadow-soft">
-              <Badge variant={SCORE_BADGE[k]}>{k}</Badge>
-              <span className="text-xs text-slate-500">{v}</span>
+        <div className="flex flex-wrap gap-2">
+          {SCORE_LEVELS.map(lvl => (
+            <div key={lvl.code} className="flex items-center gap-2 bg-white border border-surface-200 rounded-xl px-3 py-1.5 shadow-soft">
+              <Badge variant={scoreBadge(lvl.code)}>{lvl.code}</Badge>
+              <span className="text-xs text-slate-500">{lvl.label} · {lvl.points} pts</span>
             </div>
           ))}
         </div>
 
         {/* Table */}
         <Card>
-          {loading ? <SkeletonTable rows={6} cols={6} /> : filtered.length === 0 ? (
+          {loading ? <SkeletonTable rows={6} cols={5} /> : filtered.length === 0 ? (
             <EmptyState icon={BarChart3} title="No assessments found"
-description={search ? 'No results match your search.' : 'Use "Enter Marks" to record CBC assessments.'}
-
-
+              description={search ? 'No results match your search.' : canEnter ? 'Use "Enter Marks" to record KJSEA EE1–BE2 levels for each learning area.' : 'No assessments recorded yet.'}
 
               action={canEnter && !search && <Button onClick={openBulk}><ClipboardEdit className="w-4 h-4" />Enter Marks</Button>}
             />
@@ -324,16 +496,15 @@ description={search ? 'No results match your search.' : 'Use "Enter Marks" to re
               <div className="table-wrapper">
                 <table className="data-table">
                   <thead><tr>
-                    <th>Student</th><th>Learning Area</th><th>Strand</th><th>Sub-Strand</th><th>Score</th><th>Term</th>
+                    <th>Student</th><th>Learning Area</th><th>KJSEA Level</th><th>Points</th><th>Term</th>
                   </tr></thead>
                   <tbody>
                     {filtered.map((g, i) => (
                       <tr key={i}>
                         <td className="font-medium text-slate-800">{g.student?.fullName ?? `#${g.studentId}`}</td>
-                        <td className="text-slate-500">{g.subStrand?.strand?.learningArea?.name ?? '—'}</td>
-                        <td className="text-slate-500">{g.subStrand?.strand?.name ?? '—'}</td>
-                        <td className="text-slate-500">{g.subStrand?.name ?? '—'}</td>
-                        <td><Badge variant={SCORE_BADGE[g.score] ?? 'gray'}>{g.score}</Badge></td>
+                        <td className="text-slate-500">{g.learningArea?.name ?? g.subStrand?.strand?.learningArea?.name ?? '—'}</td>
+                        <td><Badge variant={scoreBadge(g.score)}>{g.score}</Badge></td>
+                        <td className="text-slate-600 font-medium">{SCORE_POINTS[g.score] ?? '—'}{SCORE_POINTS[g.score] ? ' / 8' : ''}</td>
                         <td><Badge variant="brand">Term {g.term}</Badge></td>
                       </tr>
                     ))}
@@ -345,38 +516,54 @@ description={search ? 'No results match your search.' : 'Use "Enter Marks" to re
         </Card>
       </div>
 
-      {/* ── Bulk Entry Modal ─────────────────────────────────────────────── */}
+      {/* ── KJSEA Markbook Modal ─────────────────────────────────────────── */}
       <Modal
         isOpen={showBulk}
-        onClose={() => setShowBulk(false)}
-        title={`Enter Marks — Step ${bulkStep} of 3`}
-        size="lg"
+        onClose={() => !bulkSubmitting && setShowBulk(false)}
+        title={bulkStep === 1 ? 'Enter KJSEA Results' : `KJSEA Markbook · ${markbook?.classInfo?.name ?? ''}`}
+        size="xl"
         actions={
           bulkStep === 1 ? [
-            <Button key="c" variant="secondary" onClick={() => setShowBulk(false)}>Cancel</Button>,
-            <Button key="n" onClick={goToStep2}>Next →</Button>,
-          ] : bulkStep === 2 ? [
-            <Button key="b" variant="secondary" onClick={() => setBulkStep(1)}>← Back</Button>,
-            <Button key="n" onClick={goToStep3}>Next →</Button>,
+            <Button key="c" variant="secondary" onClick={() => setShowBulk(false)} disabled={loadingMarkbook}>Cancel</Button>,
+            <Button key="n" onClick={openMarkbook} disabled={loadingMarkbook}>
+              {loadingMarkbook ? 'Loading…' : 'Open Markbook →'}
+            </Button>,
           ] : [
-            <Button key="b" variant="secondary" onClick={() => setBulkStep(2)}>← Back</Button>,
-            <Button key="s" onClick={handleBulkSubmit} disabled={bulkSubmitting}>
-              {bulkSubmitting ? 'Saving…' : 'Save Marks'}
+            <Button key="b" variant="secondary" onClick={() => { setBulkStep(1); setBulkError('') }} disabled={bulkSubmitting}>
+              ← Back
+            </Button>,
+            <Button key="s" onClick={handleMatrixSave} disabled={bulkSubmitting || invalidCount > 0 || changedEntries.length === 0}>
+              {bulkSubmitting
+                ? 'Saving…'
+                : invalidCount > 0
+                  ? `Fix ${invalidCount} invalid cell${invalidCount === 1 ? '' : 's'}`
+                  : changedEntries.length > 0
+                    ? `Save ${changedEntries.length} change${changedEntries.length === 1 ? '' : 's'}`
+                    : 'Save changes'}
             </Button>,
           ]
         }
       >
-        {bulkError && <Alert type="error" className="mb-4">{bulkError}</Alert>}
+        {bulkError && (
+          <div className="mb-4 flex items-start gap-2 border border-red-200 bg-red-50 text-red-700 rounded-xl px-4 py-3 text-sm">
+            <span className="flex-1">{bulkError}</span>
+            <button type="button" onClick={() => setBulkError('')} className="shrink-0 opacity-60 hover:opacity-100">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
-        {/* Step 1 — Class / Term / Learning Area */}
+        {/* Step 1 — Class / Term */}
         {bulkStep === 1 && (
           <div className="space-y-4">
-            <p className="text-sm text-slate-500">Select the class, term, and learning area you want to enter marks for.</p>
+            <div className="bg-brand-50 border border-brand-200 rounded-xl px-4 py-3 text-sm text-brand-700">
+              Select a class and term to open the markbook. You can record all learning areas for every learner on one grid; only changed cells are saved.
+            </div>
             <Combobox
               label="Class" required
               value={selClassId}
-              onChange={v => { setSelClassId(v); setSelAreaId(''); setSelStrandId(''); setSelSubStrandId('') }}
-              options={classes.map(c => ({ value: c.id, label: `${c.name} (Grade ${c.grade})` }))}
+              onChange={v => { setSelClassId(v); setBulkError('') }}
+              options={classes.map(c => ({ value: c.id, label: `${c.name}${c.grade && !String(c.name).toLowerCase().includes(String(c.grade).toLowerCase()) ? ` (${c.grade})` : ''}` }))}
               placeholder="Type to search class…"
             />
             <Select
@@ -385,117 +572,297 @@ description={search ? 'No results match your search.' : 'Use "Enter Marks" to re
               onChange={e => setSelTerm(e.target.value)}
               options={[{value:'1',label:'Term 1'},{value:'2',label:'Term 2'},{value:'3',label:'Term 3'}]}
             />
-            <Select
-              label="Learning Area" required
-              value={selAreaId}
-              onChange={e => { setSelAreaId(e.target.value); setSelStrandId(''); setSelSubStrandId('') }}
-              options={filteredAreas.map(a => ({ value: a.id, label: a.name }))}
-              placeholder={selClassId ? `Choose a learning area (${filteredAreas.length} for Grade ${classGrade})` : 'Select a class first'}
-              disabled={!selClassId}
-            />
           </div>
         )}
 
-        {/* Step 2 — Strand / Sub-Strand */}
-        {bulkStep === 2 && (
-          <div className="space-y-4">
-            <p className="text-sm text-slate-500">Select the strand and sub-strand being assessed.</p>
-            <Combobox
-              label="Strand" required
-              value={selStrandId}
-              onChange={v => { setSelStrandId(v); setSelSubStrandId('') }}
-              options={strands.map(s => ({ value: s.id, label: s.name }))}
-              placeholder="Type to search strand…"
-              disabled={strands.length === 0}
-            />
-            <Combobox
-              label="Sub-Strand" required
-              value={selSubStrandId}
-              onChange={v => setSelSubStrandId(v)}
-              options={subStrands.map(ss => ({ value: ss.id, label: ss.name }))}
-              placeholder={selStrandId ? 'Type to search sub-strand…' : 'Select a strand first'}
-              disabled={!selStrandId || subStrands.length === 0}
-            />
-            {selSubStrandId && (
-              <div className="bg-brand-50 border border-brand-200 rounded-xl px-4 py-3 text-sm text-brand-700">
-                Assessing: <strong>{selectedArea?.name}</strong> → <strong>{selectedStrand?.name}</strong> → <strong>{subStrands.find(ss => String(ss.id) === String(selSubStrandId))?.name}</strong>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Step 3 — Student score grid */}
-        {bulkStep === 3 && (
+        {/* Step 2 — Student × Learning Area grid */}
+        {bulkStep === 2 && markbook && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-slate-500">
-                Enter a score for each student. Leave blank to skip.
-              </p>
-              <span className="text-xs text-slate-400">{bulkRows.filter(r => r.score).length}/{bulkRows.length} filled</span>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between bg-brand-50 border border-brand-200 rounded-xl px-4 py-3 text-sm text-brand-700">
+              <span>
+                <strong>{markbook.classInfo?.name}</strong> · Term {selTerm} · {markbook.students.length} learner{markbook.students.length === 1 ? '' : 's'} · {markbook.learningAreas.length} learning area{markbook.learningAreas.length === 1 ? '' : 's'}
+              </span>
+              <span className="text-xs font-semibold text-brand-700/80 shrink-0">
+                {changedEntries.length} unsaved change{changedEntries.length === 1 ? '' : 's'}
+              </span>
             </div>
 
-            {/* Quick-fill all */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs text-slate-500 font-medium">Set all to:</span>
-              {['EE','ME','AE','BE'].map(sc => (
-                <button
-                  key={sc}
-                  type="button"
-                  onClick={() => setBulkRows(rows => rows.map(r => ({ ...r, score: sc })))}
-                  className={`text-xs px-2.5 py-1 rounded-lg border font-semibold transition-colors
-                    ${sc === 'EE' ? 'border-emerald-300 text-emerald-700 hover:bg-emerald-50' :
-                      sc === 'ME' ? 'border-blue-300 text-blue-700 hover:bg-blue-50' :
-                      sc === 'AE' ? 'border-amber-300 text-amber-700 hover:bg-amber-50' :
-                                    'border-red-300 text-red-700 hover:bg-red-50'}`}
-                >
-                  {sc}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setBulkRows(rows => rows.map(r => ({ ...r, score: '' })))}
-                className="text-xs px-2.5 py-1 rounded-lg border border-slate-200 text-slate-500 hover:bg-surface-100 transition-colors"
-              >
-                Clear all
-              </button>
-            </div>
-
-            {bulkRows.length === 0 ? (
+            {markbook.learningAreas.length === 0 ? (
+              <Alert type="warning">
+                No learning areas are configured for {markbook.classInfo?.grade ?? 'this grade'}. Add learning areas for the grade before entering marks.
+              </Alert>
+            ) : markbook.students.length === 0 ? (
               <p className="text-sm text-slate-400 text-center py-8">No students enrolled in this class.</p>
             ) : (
-              <div className="border border-surface-200 rounded-xl overflow-hidden">
-                <div className="bg-surface-50 px-4 py-2 border-b border-surface-200 grid grid-cols-[1fr_auto] gap-4">
-                  <span className="text-xs font-semibold text-slate-500">Student</span>
-                  <span className="text-xs font-semibold text-slate-500 w-48">CBC Score</span>
-                </div>
-                <div className="max-h-72 overflow-y-auto divide-y divide-surface-100">
-                  {bulkRows.map(r => (
-                    <div key={r.studentId} className="grid grid-cols-[1fr_auto] gap-4 items-center px-4 py-2.5">
-                      <div>
-                        <p className="text-sm font-medium text-slate-800">{r.fullName}</p>
-                        <p className="text-xs text-slate-400">{r.admissionNo}</p>
-                      </div>
+              <>
+                {/* Toolbar */}
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="relative flex-1 max-w-sm">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        placeholder="Find learner by name or admission no…"
+                        value={studentSearch}
+                        onChange={e => { setStudentSearch(e.target.value); setRowPage(1) }}
+                        className="input-field pl-9 w-full"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs text-slate-500">
+                        {filteredStudents.length === 0 ? '0' : `${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(safePage * PAGE_SIZE, filteredStudents.length)}`} of {filteredStudents.length}
+                      </span>
+                      <Button size="sm" variant="secondary" onClick={() => setRowPage(p => Math.max(1, Math.min(p, totalPages) - 1))} disabled={safePage <= 1}>
+                        Prev
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={() => setRowPage(p => Math.min(totalPages, Math.min(p, totalPages) + 1))} disabled={safePage >= totalPages}>
+                        Next
+                      </Button>
+                      <span className="text-xs text-slate-500">Page {safePage} / {totalPages}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between bg-surface-50 border border-surface-200 rounded-xl px-3 py-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-medium text-slate-500">Bulk fill column:</span>
                       <select
-                        value={r.score}
-                        onChange={e => handleBulkScoreChange(r.studentId, e.target.value)}
-                        className={`w-48 text-sm border rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-500 transition-colors
-                          ${r.score === 'EE' ? 'bg-emerald-50 border-emerald-300 text-emerald-700' :
-                            r.score === 'ME' ? 'bg-blue-50 border-blue-300 text-blue-700' :
-                            r.score === 'AE' ? 'bg-amber-50 border-amber-300 text-amber-700' :
-                            r.score === 'BE' ? 'bg-red-50 border-red-300 text-red-700' :
-                                               'bg-white border-surface-200 text-slate-500'}`}
+                        value={fillAreaId}
+                        onChange={e => setFillAreaId(e.target.value)}
+                        className="text-xs border border-surface-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500"
                       >
-                        {SCORE_OPTIONS.map(o => (
-                          <option key={o.value} value={o.value}>{o.label}</option>
+                        <option value="">Learning area…</option>
+                        {markbook.learningAreas.map(area => (
+                          <option key={area.id} value={area.id}>{area.name}</option>
                         ))}
                       </select>
+                      <select
+                        value={fillLevel}
+                        onChange={e => setFillLevel(e.target.value)}
+                        className="text-xs border border-surface-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      >
+                        <option value="">Level…</option>
+                        {SCORE_LEVELS.map(lvl => (
+                          <option key={lvl.code} value={lvl.code}>{lvl.code} ({lvl.points} pts)</option>
+                        ))}
+                      </select>
+                      <Button size="sm" variant="secondary" onClick={applyColumnFill} disabled={!fillAreaId || !fillLevel}>
+                        Fill all
+                      </Button>
                     </div>
-                  ))}
+                    <div className="flex items-center gap-3 flex-wrap">
+                      {invalidCount > 0 && (
+                        <span className="text-xs font-semibold text-red-600">
+                          {invalidCount} invalid cell{invalidCount === 1 ? '' : 's'}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={resetChanges}
+                        disabled={changedEntries.length === 0 && invalidCount === 0}
+                        className="text-xs text-slate-500 hover:text-slate-700 disabled:opacity-40 underline underline-offset-2"
+                      >
+                        Reset changes
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
+
+                <p className="text-xs text-slate-400">
+                  Type a KJSEA level (e.g. <span className="font-semibold">EE1</span>, <span className="font-semibold">ME2</span>, <span className="font-semibold">BE2</span>) or leave blank to skip.
+                  Enter / ↑ / ↓ move between learners. Blank cells are skipped; existing saved results are kept.
+                </p>
+
+                {/* Grid */}
+                <div className="border border-surface-200 rounded-xl overflow-hidden">
+                  <div className="overflow-auto max-h-[52vh]">
+                    <table className="w-full border-collapse text-sm min-w-max">
+                      <thead className="sticky top-0 z-20 bg-surface-50">
+                        <tr>
+                          <th className="sticky left-0 z-30 bg-surface-50 text-left text-xs font-semibold text-slate-500 px-3 py-2 border-b border-surface-200 min-w-[190px] max-w-[220px]">
+                            Student
+                          </th>
+                          {markbook.learningAreas.map(area => (
+                            <th key={area.id} className="text-center text-xs font-semibold text-slate-500 px-1.5 py-2 border-b border-surface-200 min-w-[72px]">
+                              <span className="block truncate max-w-[110px] mx-auto" title={area.name}>{area.name}</span>
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pageStudents.map((student, rowIdx) => (
+                          <tr key={student.id} className="border-b border-surface-100 last:border-b-0">
+                            <td className="sticky left-0 z-10 bg-white px-3 py-1.5 max-w-[220px]">
+                              <p className="text-xs font-medium text-slate-800 truncate" title={student.fullName}>{student.fullName}</p>
+                              <p className="text-[10px] text-slate-400">{student.admissionNo}</p>
+                            </td>
+                            {markbook.learningAreas.map((area, colIdx) => {
+                              const cellKey = `${student.id}:${area.id}`
+                              const value = scores[cellKey] ?? ''
+                              const invalid = value !== '' && !VALID_LEVEL_CODES.has(String(value).toUpperCase())
+                              const bandClass = SCORE_SELECT_BY_BAND[scoreBand(value)] ?? 'bg-white border-surface-200 text-slate-600'
+                              return (
+                                <td key={area.id} className="px-1 py-1 text-center">
+                                  <input
+                                    type="text"
+                                    inputMode="text"
+                                    autoComplete="off"
+                                    spellCheck={false}
+                                    maxLength={3}
+                                    value={value}
+                                    data-markbook-cell={`${rowIdx}:${colIdx}`}
+                                    onChange={e => handleCellChange(student.id, area.id, e.target.value)}
+                                    onFocus={e => e.target.select()}
+                                    onKeyDown={e => handleCellKeyDown(e, rowIdx, colIdx)}
+                                    aria-label={`${student.fullName} ${area.name} KJSEA level`}
+                                    className={`w-14 sm:w-16 text-center text-xs font-semibold uppercase border rounded-lg px-1 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-500 transition-colors ${
+                                      invalid ? 'bg-red-50 border-red-300 text-red-700' : bandClass
+                                    }`}
+                                  />
+                                </td>
+                              )
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         )}
+      </Modal>
+
+      {/* ── Bulk Import Marks Modal ──────────────────────────────────────── */}
+      <Modal
+        isOpen={showImport}
+        onClose={() => !importUploading && setShowImport(false)}
+        title="Import Marks (Excel / CSV)"
+        size="lg"
+        actions={[
+          <Button key="c" variant="secondary" onClick={() => setShowImport(false)} disabled={importUploading}>
+            Close
+          </Button>,
+          <Button
+            key="i"
+            onClick={handleImportMarks}
+            disabled={importUploading || importDownloading || !importClassId || !importTerm || !importFile}
+          >
+            {importUploading ? 'Importing…' : 'Import Marks'}
+          </Button>,
+        ]}
+      >
+        {importError && (
+          <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <span className="flex-1">{importError}</span>
+            <button type="button" onClick={() => setImportError('')} className="shrink-0 opacity-60 hover:opacity-100">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        <div className="bg-brand-50 border border-brand-200 rounded-xl px-4 py-3 mb-4 text-sm text-brand-700">
+          Pick a class and term, download the template, fill in KJSEA levels (EE1–BE2), then upload the saved .xlsx or .csv file. Blank cells are skipped and existing marks not in the file are kept.
+        </div>
+
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Combobox
+              label="Class" required
+              value={importClassId}
+              onChange={v => { setImportClassId(v); setImportError(''); setImportResult(null) }}
+              options={classes.map(c => ({ value: c.id, label: `${c.name}${c.grade && !String(c.name).toLowerCase().includes(String(c.grade).toLowerCase()) ? ` (${c.grade})` : ''}` }))}
+              placeholder="Type to search class…"
+              disabled={importUploading}
+            />
+            <Select
+              label="Term" required
+              value={importTerm}
+              onChange={e => { setImportTerm(e.target.value); setImportError(''); setImportResult(null) }}
+              options={[{value:'1',label:'Term 1'},{value:'2',label:'Term 2'},{value:'3',label:'Term 3'}]}
+              placeholder="Select term…"
+              disabled={importUploading}
+            />
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleDownloadTemplate}
+              disabled={importDownloading || importUploading || !importClassId || !importTerm}
+            >
+              <Download className="w-4 h-4" />
+              {importDownloading ? 'Preparing template…' : 'Download Template (.xlsx)'}
+            </Button>
+            <span className="text-xs text-slate-400">
+              Template includes the class roster, grade learning areas, and any existing marks.
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-slate-700">Marks file</label>
+            <label
+              htmlFor="marks-import-file"
+              className={`flex items-center gap-3 border-2 border-dashed rounded-xl px-4 py-4 cursor-pointer transition-colors ${
+                importUploading ? 'opacity-60 cursor-not-allowed border-surface-200' : 'border-surface-300 hover:border-brand-400 hover:bg-brand-50/40'
+              }`}
+            >
+              <Upload className="w-5 h-5 text-brand-600 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-slate-700 truncate">
+                  {importFile ? importFile.name : 'Choose .xlsx or .csv file'}
+                </p>
+                <p className="text-xs text-slate-400">
+                  {importFile ? `${Math.max(1, Math.round(importFile.size / 1024))} KB · click to change` : 'Click to browse your device'}
+                </p>
+              </div>
+              <input
+                id="marks-import-file"
+                type="file"
+                accept=".xlsx,.csv"
+                className="hidden"
+                disabled={importUploading}
+                onChange={e => {
+                  const file = e.target.files?.[0] ?? null
+                  e.target.value = ''
+                  setImportFile(file)
+                  setImportError('')
+                  setImportResult(null)
+                }}
+              />
+            </label>
+          </div>
+
+          {importResult && (
+            <div className={`rounded-xl border p-4 text-sm ${
+              importResult.errorCount > 0
+                ? 'border-amber-200 bg-amber-50 text-amber-900'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+            }`}>
+              <p className="font-semibold">
+                {importResult.total > 0
+                  ? `Imported ${importResult.total} mark${importResult.total === 1 ? '' : 's'}`
+                  : 'No marks were imported'}
+              </p>
+              <p className="mt-1">
+                Created {importResult.created ?? 0} · Updated {importResult.updated ?? 0} · Row errors {importResult.errorCount ?? 0}
+              </p>
+              {importResult.errors?.length > 0 && (
+                <ul className="mt-2 list-disc pl-5 space-y-0.5 max-h-36 overflow-y-auto">
+                  {importResult.errors.map((item, idx) => (
+                    <li key={`${item.row}-${idx}`}>Row {item.row}: {item.message}</li>
+                  ))}
+                </ul>
+              )}
+              {importResult.errorCount > (importResult.errors?.length ?? 0) && (
+                <p className="mt-1 text-xs">
+                  Showing first {importResult.errors.length} of {importResult.errorCount} row errors.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
       </Modal>
     </Layout>
   )
