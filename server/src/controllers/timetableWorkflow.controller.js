@@ -74,27 +74,44 @@ const getVersion = (versionId, schoolId) => prisma.timetableVersion.findFirst({
   },
 });
 
-const getRoleEntryWhere = async (user) => {
-  if (user.role === "ADMIN") return {};
+const getRoleEntryWhere = async (user, classId = null) => {
+  if (user.role === "ADMIN") return classId == null ? {} : { classId };
   if (user.role === "TEACHER") {
     const teacher = await prisma.teacher.findUnique({
       where: { userId: user.id },
       select: { id: true },
     });
-    return teacher ? { teacherId: teacher.id } : { id: -1 };
+    if (!teacher) return { id: -1 };
+    return classId == null ? {} : { classId };
   }
   if (user.role === "STUDENT") {
     const student = await prisma.student.findUnique({
       where: { userId: user.id },
       select: { classId: true },
     });
-    return student?.classId ? { classId: student.classId } : { id: -1 };
+    if (!student?.classId) return { id: -1 };
+    if (classId != null && Number(student.classId) !== Number(classId)) return { id: -1 };
+    return { classId: student.classId };
   }
   return { id: -1 };
 };
 
-const getVisibleVersion = async (versionId, user) => {
-  const entryWhere = await getRoleEntryWhere(user);
+const getClassFilter = async (query, schoolId) => {
+  if (query.classId == null || query.classId === "") return { classId: null, class: null };
+  const classId = Number(query.classId);
+  if (!Number.isInteger(classId) || classId < 1) {
+    return { error: "classId must be a positive integer" };
+  }
+  const schoolClass = await prisma.class.findFirst({
+    where: { id: classId, schoolId },
+    select: { id: true, name: true },
+  });
+  if (!schoolClass) return { error: "Class not found in this school", status: 404 };
+  return { classId, class: schoolClass };
+};
+
+const getVisibleVersion = async (versionId, user, classId = null) => {
+  const entryWhere = await getRoleEntryWhere(user, classId);
   const version = await prisma.timetableVersion.findFirst({
     where: {
       id: versionId,
@@ -148,7 +165,9 @@ export const getTimetableVersion = async (req, res) => {
   try {
     const versionId = Number(req.params.versionId);
     if (!Number.isInteger(versionId) || versionId < 1) return error(res, "Invalid version ID", 400);
-    const version = await getVisibleVersion(versionId, req.user);
+    const classFilter = await getClassFilter(req.query, req.user.schoolId);
+    if (classFilter.error) return error(res, classFilter.error, classFilter.status ?? 400);
+    const version = await getVisibleVersion(versionId, req.user, classFilter.classId);
     if (!version) return error(res, "Timetable version not found", 404);
     return success(res, version, "Timetable version fetched");
   } catch (err) {
@@ -329,8 +348,13 @@ export const exportTimetableVersion = async (req, res) => {
   try {
     const versionId = Number(req.params.versionId);
     if (!Number.isInteger(versionId) || versionId < 1) return error(res, "Invalid version ID", 400);
-    const version = await getVisibleVersion(versionId, req.user);
+    const classFilter = await getClassFilter(req.query, req.user.schoolId);
+    if (classFilter.error) return error(res, classFilter.error, classFilter.status ?? 400);
+    const version = await getVisibleVersion(versionId, req.user, classFilter.classId);
     if (!version) return error(res, "Timetable version not found", 404);
+    if (classFilter.classId != null && version.entries.length === 0) {
+      return error(res, "No timetable entries were found for this class in the selected version", 404);
+    }
     const csvValue = (value) => {
       const text = String(value ?? "");
       const safeText = /^[=+\-@]/.test(text) ? `'${text}` : text;
@@ -348,8 +372,11 @@ export const exportTimetableVersion = async (req, res) => {
       ]),
     ];
     const csv = rows.map((row) => row.map(csvValue).join(",")).join("\r\n");
+    const filenamePart = classFilter.class
+      ? classFilter.class.name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || `class-${classFilter.classId}`
+      : String(version.id);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
-    res.setHeader("Content-Disposition", `attachment; filename="timetable-${version.id}.csv"`);
+    res.setHeader("Content-Disposition", `attachment; filename="timetable-${filenamePart}.csv"`);
     return res.status(200).send(`\uFEFF${csv}`);
   } catch (err) {
     return error(res, err.message);

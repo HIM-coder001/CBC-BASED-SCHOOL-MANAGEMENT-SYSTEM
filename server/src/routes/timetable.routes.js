@@ -55,8 +55,8 @@ router.post("/generate", protect, authorize("ADMIN"), validate(schemas.createGen
 router.get("/jobs/:jobId", protect, authorize("ADMIN"), validateParams(schemas.jobIdParams), getGenerationJob);
 router.get("/versions/compare", protect, authorize("ADMIN"), validateQuery(schemas.compareTimetableVersions), compareTimetableVersions);
 router.get("/versions", protect, authorize("ADMIN", "TEACHER", "STUDENT"), validateQuery(schemas.timetableVersionsQuery), getTimetableVersions);
-router.get("/versions/:versionId/export.csv", protect, authorize("ADMIN", "TEACHER", "STUDENT"), validateParams(schemas.versionIdParams), exportTimetableVersion);
-router.get("/versions/:versionId", protect, authorize("ADMIN", "TEACHER", "STUDENT"), validateParams(schemas.versionIdParams), getTimetableVersion);
+router.get("/versions/:versionId/export.csv", protect, authorize("ADMIN", "TEACHER", "STUDENT"), validateParams(schemas.versionIdParams), validateQuery(schemas.timetableExportQuery), exportTimetableVersion);
+router.get("/versions/:versionId", protect, authorize("ADMIN", "TEACHER", "STUDENT"), validateParams(schemas.versionIdParams), validateQuery(schemas.timetableVersionQuery), getTimetableVersion);
 router.put("/versions/:versionId/publish", protect, authorize("ADMIN"), validateParams(schemas.versionIdParams), publishTimetableVersion);
 router.put("/versions/:versionId/unpublish", protect, authorize("ADMIN"), validateParams(schemas.versionIdParams), unpublishTimetableVersion);
 router.put("/versions/:versionId/archive", protect, authorize("ADMIN"), validateParams(schemas.versionIdParams), archiveTimetableVersion);

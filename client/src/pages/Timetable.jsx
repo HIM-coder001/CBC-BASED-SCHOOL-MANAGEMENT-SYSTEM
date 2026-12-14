@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Download } from 'lucide-react'
 import Layout from '../components/Layout'
 import { Card, Button, Input, Select, PageHeader, Alert } from '../components/ui'
-import { academicAPI, timetableAPI, classAPI, teacherAPI } from '../api'
+import { academicAPI, timetableAPI, classAPI, teacherAPI, fetchAllTeachers } from '../api'
 import { useAuthStore } from '../store'
 
 const DAYS = [
@@ -53,6 +55,97 @@ const emptyRequirement = {
   lessonsPerWeek: 5,
   maxLessonsPerDay: 2,
   requiresDoublePeriod: false,
+  preferredRoomType: null,
+}
+
+const safeFileName = (value) =>
+  String(value ?? 'timetable').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'timetable'
+
+const saveBlob = (blob, fileName) => {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+const blobErrorMessage = async (err, fallback) => {
+  const data = err.response?.data
+  if (data instanceof Blob) {
+    try {
+      const parsed = JSON.parse(await data.text())
+      if (parsed?.message) return parsed.message
+    } catch {
+      // Fall back to the generic message when the error body is not JSON.
+    }
+  }
+  return data?.message ?? fallback
+}
+
+function ClassTimetableGrid({ version, entries, className }) {
+  const periods = version?.settings?.periods ?? []
+  const workingDays = [...new Set((version?.settings?.workingDays ?? [1, 2, 3, 4, 5]).map(Number))]
+  const entryBySlot = new Map(entries.map((entry) => [`${entry.day}:${entry.periodId}`, entry]))
+  return (
+    <div className="overflow-x-auto">
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <h3 className="font-semibold text-slate-800">{className} weekly timetable</h3>
+        <span className="text-xs text-slate-500">
+          {periods.length} periods across {workingDays.length} days
+        </span>
+      </div>
+      <table className="w-full min-w-[760px] border-collapse text-xs sm:text-sm">
+        <thead>
+          <tr className="bg-slate-50 text-left text-slate-600">
+            <th className="border border-slate-200 p-2">Day</th>
+            {periods.map((period) => (
+              <th key={period.id} className="border border-slate-200 p-2 align-top">
+                <div className="font-semibold">{period.name}</div>
+                <div className="text-[11px] font-normal text-slate-400">
+                  {period.startTime}–{period.endTime}
+                </div>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {workingDays.map((day) => (
+            <tr key={day}>
+              <td className="border border-slate-200 bg-slate-50 p-2 font-medium text-slate-700 whitespace-nowrap">
+                {DAYS.find((item) => item.value === day)?.label ?? `Day ${day}`}
+              </td>
+              {periods.map((period) => {
+                if (period.isBreak) {
+                  return (
+                    <td key={period.id} className="border border-slate-200 bg-slate-100 p-2 text-center text-xs text-slate-400">
+                      Break
+                    </td>
+                  )
+                }
+                const entry = entryBySlot.get(`${day}:${period.id}`)
+                return (
+                  <td key={period.id} className="border border-slate-200 p-2 align-top min-w-[115px]">
+                    {entry ? (
+                      <div className="space-y-0.5">
+                        <p className="font-semibold text-slate-800">{entry.subject?.name}</p>
+                        <p className="text-xs text-slate-500">{entry.teacher?.fullName}</p>
+                        {entry.room?.name && <p className="text-xs text-slate-400">{entry.room.name}</p>}
+                      </div>
+                    ) : (
+                      <span className="text-slate-300">—</span>
+                    )}
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 export default function Timetable() {
@@ -83,8 +176,18 @@ export default function Timetable() {
   const [form, setForm] = useState({ dayOfWeek: 1, period: 1, classId: '', teacherId: '', subjectId: '', room: '' })
   const [generatedEntries, setGeneratedEntries] = useState([])
   const [generationStatus, setGenerationStatus] = useState('')
+  const [generationError, setGenerationError] = useState('')
+  const [generationProgress, setGenerationProgress] = useState(0)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [settingsDirty, setSettingsDirty] = useState(false)
+  const [requirementsDirty, setRequirementsDirty] = useState(false)
+  const [availabilityDirty, setAvailabilityDirty] = useState(false)
+  const [teacherRulesDirty, setTeacherRulesDirty] = useState(false)
+  const [teacherSubjectsDirty, setTeacherSubjectsDirty] = useState(false)
+  const [selectedClassId, setSelectedClassId] = useState('')
+  const [downloading, setDownloading] = useState(false)
+  const [generating, setGenerating] = useState(false)
   const [versions, setVersions] = useState([])
   const [selectedVersionId, setSelectedVersionId] = useState('')
   const [activeVersion, setActiveVersion] = useState(null)
@@ -114,17 +217,7 @@ export default function Timetable() {
         allClasses.push(...classRows)
         classPage += 1
       } while (classRows.length === 200)
-      const allTeachers = []
-      let teacherPage = 1
-      let teacherTotal = 0
-      do {
-        const response = await teacherAPI.getAll({ page: teacherPage, limit: 200 })
-        const pageData = response.data.data ?? {}
-        const rows = pageData.teachers ?? (Array.isArray(pageData) ? pageData : [])
-        teacherTotal = Number(pageData.total ?? rows.length)
-        allTeachers.push(...rows)
-        teacherPage += 1
-      } while (allTeachers.length < teacherTotal)
+      const allTeachers = await fetchAllTeachers()
       setSlots(Array.isArray(slotResponse.data.data) ? slotResponse.data.data : [])
       setSubjects(Array.isArray(subjectResponse.data.data) ? subjectResponse.data.data : [])
       setClasses(allClasses)
@@ -137,7 +230,7 @@ export default function Timetable() {
 
   useEffect(() => {
     load()
-  }, [filterClass, isAdmin])
+  }, [filterClass, isAdmin, user?.role])
 
   useEffect(() => {
     if (!isAdmin) return
@@ -172,8 +265,13 @@ export default function Timetable() {
         setAvailability([])
         setTeacherRules([])
       }
-      setGeneratedEntries([])
       setGenerationStatus('')
+      setGenerationError('')
+      setGenerationProgress(0)
+      setSettingsDirty(false)
+      setRequirementsDirty(false)
+      setAvailabilityDirty(false)
+      setTeacherRulesDirty(false)
     }).catch((err) => {
       if (active) setError(err.response?.data?.message ?? 'Failed to load timetable settings')
     })
@@ -205,6 +303,7 @@ export default function Timetable() {
       return
     }
     let active = true
+    setSelectedClassId('')
     timetableAPI.getVersion(selectedVersionId).then((response) => {
       if (!active) return
       const version = response.data.data
@@ -231,11 +330,15 @@ export default function Timetable() {
   useEffect(() => {
     if (!teacherId) {
       setTeacherSubjectIds([])
+      setTeacherSubjectsDirty(false)
       return
     }
     let active = true
     timetableAPI.getTeacherSubjects(teacherId).then((response) => {
-      if (active) setTeacherSubjectIds((response.data.data ?? []).map(Number))
+      if (active) {
+        setTeacherSubjectIds((response.data.data ?? []).map(Number))
+        setTeacherSubjectsDirty(false)
+      }
     }).catch((err) => {
       if (active) setError(err.response?.data?.message ?? 'Failed to load teacher qualifications')
     })
@@ -245,8 +348,28 @@ export default function Timetable() {
   const allTerms = years.flatMap((year) =>
     (year.terms ?? []).map((term) => ({ ...term, year: year.year })),
   )
+  const selectedTerm = allTerms.find((term) => String(term.id) === String(termId))
+  const termLocked = Boolean(selectedTerm?.isLocked)
+
+  const versionClasses = []
+  const seenClassIds = new Set()
+  for (const entry of generatedEntries) {
+    const classId = entry.classId ?? entry.class?.id
+    if (classId == null || seenClassIds.has(String(classId))) continue
+    seenClassIds.add(String(classId))
+    versionClasses.push({ id: classId, name: entry.class?.name ?? `Class ${classId}` })
+  }
+  versionClasses.sort((a, b) => a.name.localeCompare(b.name))
+  const selectedClass = versionClasses.find((item) => String(item.id) === String(selectedClassId))
+  const visibleEntries = selectedClassId
+    ? generatedEntries.filter((entry) => String(entry.classId ?? entry.class?.id) === String(selectedClassId))
+    : generatedEntries
 
   const saveSettings = async () => {
+    if (termLocked) {
+      setError('This term is locked. Choose an unlocked term or create one in Academic Calendar.')
+      return
+    }
     setSaving(true)
     setError('')
     try {
@@ -260,6 +383,7 @@ export default function Timetable() {
       setPeriods(response.data.data.periods ?? [])
       const periodIds = new Set((response.data.data.periods ?? []).map((period) => Number(period.id)))
       setAvailability((current) => current.filter((entry) => periodIds.has(Number(entry.periodId))))
+      setSettingsDirty(false)
       setGenerationStatus('Timetable settings saved.')
     } catch (err) {
       setError(err.response?.data?.message ?? 'Could not save timetable settings')
@@ -278,6 +402,7 @@ export default function Timetable() {
       isBreak: false,
       orderIndex: periods.length + 1,
     }])
+    setSettingsDirty(true)
   }
 
   const addRequirement = () => {
@@ -293,10 +418,15 @@ export default function Timetable() {
       lessonsPerWeek: Number(requirementForm.lessonsPerWeek),
       maxLessonsPerDay: Number(requirementForm.maxLessonsPerDay),
     }])
+    setRequirementsDirty(true)
     setRequirementForm(emptyRequirement)
   }
 
   const saveRequirements = async () => {
+    if (termLocked) {
+      setError('This term is locked. Choose an unlocked term or create one in Academic Calendar.')
+      return
+    }
     if (!settings?.id) {
       setError('Save timetable settings before adding weekly requirements')
       return
@@ -305,6 +435,7 @@ export default function Timetable() {
     setError('')
     try {
       await timetableAPI.saveRequirements(settings.id, requirements)
+      setRequirementsDirty(false)
       setGenerationStatus('Weekly subject requirements saved.')
     } catch (err) {
       setError(err.response?.data?.message ?? 'Could not save weekly requirements')
@@ -319,6 +450,7 @@ export default function Timetable() {
     setError('')
     try {
       await timetableAPI.saveTeacherSubjects(Number(teacherId), teacherSubjectIds)
+      setTeacherSubjectsDirty(false)
       setGenerationStatus('Teacher qualifications saved.')
     } catch (err) {
       setError(err.response?.data?.message ?? 'Could not save teacher qualifications')
@@ -328,11 +460,16 @@ export default function Timetable() {
   }
 
   const saveAvailability = async () => {
+    if (termLocked) {
+      setError('This term is locked. Choose an unlocked term or create one in Academic Calendar.')
+      return
+    }
     if (!settings?.id) return
     setSaving(true)
     setError('')
     try {
       await timetableAPI.saveAvailability(settings.id, availability)
+      setAvailabilityDirty(false)
       setGenerationStatus('Teacher availability saved.')
     } catch (err) {
       setError(err.response?.data?.message ?? 'Could not save teacher availability')
@@ -342,11 +479,16 @@ export default function Timetable() {
   }
 
   const saveTeacherRules = async () => {
+    if (termLocked) {
+      setError('This term is locked. Choose an unlocked term or create one in Academic Calendar.')
+      return
+    }
     if (!settings?.id) return
     setSaving(true)
     setError('')
     try {
       await timetableAPI.saveTeacherRules(settings.id, teacherRules)
+      setTeacherRulesDirty(false)
       setGenerationStatus('Teacher workload limits saved.')
     } catch (err) {
       setError(err.response?.data?.message ?? 'Could not save teacher workload limits')
@@ -374,6 +516,7 @@ export default function Timetable() {
       ),
       record,
     ])
+    setAvailabilityDirty(true)
   }
 
   const addTeacherRule = () => {
@@ -390,6 +533,7 @@ export default function Timetable() {
       ...teacherRules.filter((item) => Number(item.teacherId) !== record.teacherId),
       record,
     ])
+    setTeacherRulesDirty(true)
   }
 
   const addSubject = async () => {
@@ -417,45 +561,111 @@ export default function Timetable() {
   }
 
   const generate = async () => {
-    if (!settings?.id) {
-      setError('Save timetable settings before generating')
+    if (termLocked) {
+      setGenerationError('This term is locked. Choose an unlocked term or create one in Academic Calendar before generating.')
+      return
+    }
+    if (!termId) {
+      setGenerationError('Choose a term before generating a timetable.')
       return
     }
     setSaving(true)
+    setGenerating(true)
     setError('')
-    setGeneratedEntries([])
-    setGenerationStatus('Starting generation...')
+    setGenerationError('')
+    setGenerationProgress(0)
+    setGenerationStatus('Preparing timetable configuration...')
+    let jobId = null
     try {
-      const response = await timetableAPI.generate({ settingsId: settings.id })
-      const jobId = response.data.data.jobId
-      for (let attempt = 0; attempt < 120; attempt += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 1500))
+      let currentSettings = settings
+      let currentAvailability = availability
+      let availabilityPending = availabilityDirty
+      let savedSchedule = false
+      if (!currentSettings?.id || settingsDirty) {
+        const response = await timetableAPI.saveSettings({
+          termId: Number(termId),
+          workingDays,
+          maxPeriodsPerDay: Number(maxPeriodsPerDay),
+          periods: periods.map((period, index) => ({ ...period, orderIndex: index + 1 })),
+        })
+        currentSettings = response.data.data
+        setSettings(currentSettings)
+        const savedPeriods = currentSettings.periods ?? []
+        setPeriods(savedPeriods)
+        setSettingsDirty(false)
+        savedSchedule = true
+        const periodIds = new Set(savedPeriods.map((period) => Number(period.id)))
+        const retainedAvailability = availability.filter((entry) => periodIds.has(Number(entry.periodId)))
+        if (retainedAvailability.length !== availability.length) {
+          currentAvailability = retainedAvailability
+          setAvailability(retainedAvailability)
+          setAvailabilityDirty(true)
+          availabilityPending = true
+        }
+      }
+      if (!currentSettings?.id) {
+        throw new Error('Save timetable settings before generating')
+      }
+      if (savedSchedule) setGenerationStatus('Schedule settings saved. Syncing requirement rules...')
+      if (availabilityPending) {
+        await timetableAPI.saveAvailability(currentSettings.id, currentAvailability)
+        setAvailabilityDirty(false)
+      }
+      if (teacherRulesDirty) {
+        await timetableAPI.saveTeacherRules(currentSettings.id, teacherRules)
+        setTeacherRulesDirty(false)
+      }
+      if (requirementsDirty) {
+        if (!requirements.length) throw new Error('Add at least one weekly class/subject requirement before generating.')
+        await timetableAPI.saveRequirements(currentSettings.id, requirements)
+        setRequirementsDirty(false)
+      }
+      if (teacherSubjectsDirty && teacherId) {
+        await timetableAPI.saveTeacherSubjects(Number(teacherId), teacherSubjectIds)
+        setTeacherSubjectsDirty(false)
+      }
+      if (!requirements.length) {
+        throw new Error('Add at least one weekly class/subject requirement before generating.')
+      }
+      setGenerationStatus('Starting generation...')
+      const response = await timetableAPI.generate({ settingsId: currentSettings.id })
+      jobId = response.data.data.jobId
+      for (let attempt = 0; attempt < 240; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 500))
         const jobResponse = await timetableAPI.getGenerationJob(jobId)
         const job = jobResponse.data.data
-        setGenerationStatus(`Generation ${job.status.toLowerCase()} (${job.progress}%)`)
+        setGenerationProgress(job.progress ?? 0)
+        setGenerationStatus(`Generation ${job.status.toLowerCase()} (${job.progress ?? 0}%)`)
         if (job.status === 'FAILED') {
-          setError(job.error || job.result?.errors?.join(' ') || 'No conflict-free timetable could be generated')
+          setGenerationError(job.error || job.result?.errors?.join(' ') || 'No conflict-free timetable could be generated')
           setGenerationStatus('Generation failed; no draft was saved.')
           return
         }
         if (job.status === 'COMPLETED') {
-          setGeneratedEntries(job.version?.entries ?? [])
-          if (job.version?.id) {
+          setGenerationProgress(100)
+          const versionId = job.version?.id ?? job.versionId
+          if (versionId) {
             await refreshVersions()
-            setSelectedVersionId(String(job.version.id))
-            const versionResponse = await timetableAPI.getVersion(job.version.id)
+            setSelectedVersionId(String(versionId))
+            const versionResponse = await timetableAPI.getVersion(versionId)
             setActiveVersion(versionResponse.data.data)
             setGeneratedEntries(versionResponse.data.data.entries ?? [])
+            setSelectedClassId('')
+          } else {
+            setGeneratedEntries(job.version?.entries ?? [])
           }
           setGenerationStatus(`Generated a conflict-free draft with ${job.result?.entryCount ?? 0} period assignments.`)
           return
         }
       }
-      setError('Generation is still running. Check again shortly.')
+      setGenerationError('Generation is still running. Check again shortly.')
+      setGenerationStatus('Generation timed out on this screen; the job may still finish in the background.')
     } catch (err) {
-      setError(err.response?.data?.message ?? 'Could not generate timetable')
+      setGenerationError(err.response?.data?.message ?? err.message ?? 'Could not generate timetable')
+      if (jobId) setGenerationStatus('Generation failed; no draft was saved.')
     } finally {
       setSaving(false)
+      setGenerating(false)
     }
   }
 
@@ -553,18 +763,24 @@ export default function Timetable() {
     }
   }
 
-  const downloadVersion = async () => {
-    if (!activeVersion) return
+  const downloadVersion = async (classId = null) => {
+    if (!activeVersion || downloading) return
+    setDownloading(true)
+    setError('')
     try {
-      const response = await timetableAPI.exportVersion(activeVersion.id)
-      const url = URL.createObjectURL(response.data)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `timetable-${activeVersion.id}.csv`
-      link.click()
-      URL.revokeObjectURL(url)
+      const response = await timetableAPI.exportVersion(
+        activeVersion.id,
+        classId ? { classId } : undefined,
+      )
+      const fileName = classId
+        ? `timetable-${safeFileName(selectedClass?.name ?? `class-${classId}`)}.csv`
+        : `timetable-${safeFileName(activeVersion.name || activeVersion.id)}.csv`
+      saveBlob(response.data, fileName)
+      setGenerationStatus(`Downloaded ${fileName}.`)
     } catch (err) {
-      setError(err.response?.data?.message ?? 'Could not export timetable')
+      setError(await blobErrorMessage(err, 'Could not export timetable'))
+    } finally {
+      setDownloading(false)
     }
   }
 
@@ -621,12 +837,22 @@ export default function Timetable() {
 
   return (
     <Layout>
-      <PageHeader title="Timetable" subtitle={isAdmin ? 'Configure, generate, and publish conflict-free schedules' : 'View the published timetable for your classes'} />
+      <PageHeader title="Timetable" subtitle={isAdmin ? 'Configure, generate, and publish conflict-free schedules' : 'View and download published class timetables'} />
       {error && <Alert type="error">{error}</Alert>}
       {generationStatus && <p className="mb-4 text-sm text-slate-600" role="status">{generationStatus}</p>}
 
       {isAdmin && (
       <div>
+      {termLocked && (
+        <div className="mb-4">
+          <Alert type="warning">
+            <span>
+              This term is locked, so schedule settings and generation are disabled. Choose an unlocked term or{' '}
+              <Link to="/academic" className="font-medium underline">manage terms in Academic Calendar</Link>.
+            </span>
+          </Alert>
+        </div>
+      )}
       <Card className="p-4 mb-4 space-y-4">
         <h2 className="font-semibold text-lg">1. Configure the school week</h2>
         <Select
@@ -644,9 +870,12 @@ export default function Timetable() {
                 <input
                   type="checkbox"
                   checked={workingDays.includes(day.value)}
-                  onChange={(event) => setWorkingDays(event.target.checked
-                    ? [...workingDays, day.value].sort()
-                    : workingDays.filter((value) => value !== day.value))}
+                  onChange={(event) => {
+                    setWorkingDays(event.target.checked
+                      ? [...workingDays, day.value].sort()
+                      : workingDays.filter((value) => value !== day.value))
+                    setSettingsDirty(true)
+                  }}
                 />
                 {day.label}
               </label>
@@ -655,7 +884,10 @@ export default function Timetable() {
         </div>
         <div className="flex items-end gap-3">
           <Input label="Maximum teaching periods per day" type="number" min="1" value={maxPeriodsPerDay}
-            onChange={(event) => setMaxPeriodsPerDay(event.target.value)} />
+            onChange={(event) => {
+              setMaxPeriodsPerDay(event.target.value)
+              setSettingsDirty(true)
+            }} />
           <Button variant="secondary" onClick={addPeriod}>Add period</Button>
         </div>
         <div className="overflow-x-auto">
@@ -666,23 +898,41 @@ export default function Timetable() {
             </tr></thead>
             <tbody>
               {periods.map((period, index) => (
-                <tr key={`${period.orderIndex}-${index}`} className="border-b">
+                <tr key={`${period.id ?? 'new'}-${period.orderIndex}-${index}`} className="border-b">
                   <td className="p-2">{index + 1}</td>
                   <td className="p-2"><input className="input-field" value={period.name}
-                    onChange={(event) => setPeriods(periods.map((item, current) => current === index ? { ...item, name: event.target.value } : item))} /></td>
+                    onChange={(event) => {
+                      setPeriods(periods.map((item, current) => current === index ? { ...item, name: event.target.value } : item))
+                      setSettingsDirty(true)
+                    }} /></td>
                   <td className="p-2"><input className="input-field" type="time" value={period.startTime}
-                    onChange={(event) => setPeriods(periods.map((item, current) => current === index ? { ...item, startTime: event.target.value } : item))} /></td>
+                    onChange={(event) => {
+                      setPeriods(periods.map((item, current) => current === index ? { ...item, startTime: event.target.value } : item))
+                      setSettingsDirty(true)
+                    }} /></td>
                   <td className="p-2"><input className="input-field" type="time" value={period.endTime}
-                    onChange={(event) => setPeriods(periods.map((item, current) => current === index ? { ...item, endTime: event.target.value } : item))} /></td>
+                    onChange={(event) => {
+                      setPeriods(periods.map((item, current) => current === index ? { ...item, endTime: event.target.value } : item))
+                      setSettingsDirty(true)
+                    }} /></td>
                   <td className="p-2"><input type="checkbox" checked={Boolean(period.isBreak)}
-                    onChange={(event) => setPeriods(periods.map((item, current) => current === index ? { ...item, isBreak: event.target.checked } : item))} /></td>
-                  <td className="p-2"><Button size="sm" variant="danger" onClick={() => setPeriods(periods.filter((_, current) => current !== index))}>Remove</Button></td>
+                    onChange={(event) => {
+                      setPeriods(periods.map((item, current) => current === index ? { ...item, isBreak: event.target.checked } : item))
+                      setSettingsDirty(true)
+                    }} /></td>
+                  <td className="p-2"><Button size="sm" variant="danger" onClick={() => {
+                    setPeriods(periods.filter((_, current) => current !== index))
+                    setSettingsDirty(true)
+                  }}>Remove</Button></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <Button onClick={saveSettings} disabled={saving || !termId}>Save schedule settings</Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={saveSettings} disabled={saving || !termId || termLocked}>Save schedule settings</Button>
+          {settingsDirty && <span className="text-xs text-amber-600">Unsaved schedule changes — they will be saved automatically when you generate.</span>}
+        </div>
       </Card>
 
       <Card className="p-4 mb-4 space-y-4">
@@ -693,14 +943,20 @@ export default function Timetable() {
           {subjects.map((subject) => (
             <label key={subject.id} className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={teacherSubjectIds.includes(Number(subject.id))}
-                onChange={(event) => setTeacherSubjectIds(event.target.checked
-                  ? [...teacherSubjectIds, Number(subject.id)]
-                  : teacherSubjectIds.filter((id) => id !== Number(subject.id)))} />
+                onChange={(event) => {
+                  setTeacherSubjectIds(event.target.checked
+                    ? [...teacherSubjectIds, Number(subject.id)]
+                    : teacherSubjectIds.filter((id) => id !== Number(subject.id)))
+                  setTeacherSubjectsDirty(true)
+                }} />
               {subject.name}
             </label>
           ))}
         </div>
-        <Button onClick={saveTeacherSubjects} disabled={saving || !teacherId}>Save qualifications</Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={saveTeacherSubjects} disabled={saving || !teacherId}>Save qualifications</Button>
+          {teacherSubjectsDirty && <span className="text-xs text-amber-600">Unsaved qualification changes — they will be saved automatically when you generate.</span>}
+        </div>
       </Card>
 
       <Card className="p-4 mb-4 space-y-4">
@@ -731,11 +987,17 @@ export default function Timetable() {
               {' '}{DAYS.find((day) => day.value === Number(item.day))?.label},
               {' '}{periods.find((period) => Number(period.id) === Number(item.periodId))?.name},
               {' '}{item.status}
-              <button className="ml-2 text-red-600" onClick={() => setAvailability(availability.filter((_, current) => current !== index))}>Remove</button>
+              <button className="ml-2 text-red-600" onClick={() => {
+                setAvailability(availability.filter((_, current) => current !== index))
+                setAvailabilityDirty(true)
+              }}>Remove</button>
             </span>
           ))}
         </div>
-        <Button onClick={saveAvailability} disabled={saving || !settings?.id}>Save availability</Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={saveAvailability} disabled={saving || !settings?.id || termLocked}>Save availability</Button>
+          {availabilityDirty && <span className="text-xs text-amber-600">Unsaved availability changes will be saved automatically when you generate.</span>}
+        </div>
         <div className="grid md:grid-cols-4 gap-3 items-end border-t pt-4">
           <Select label="Teacher workload rule" value={ruleForm.teacherId}
             onChange={(event) => setRuleForm({ ...ruleForm, teacherId: event.target.value })}
@@ -752,11 +1014,17 @@ export default function Timetable() {
               {teachers.find((teacher) => Number(teacher.id) === Number(item.teacherId))?.fullName}:
               {' '}{item.maxPeriodsPerDay ?? 'no daily cap'}/day,
               {' '}{item.maxPeriodsPerWeek ?? 'no weekly cap'}/week
-              <button className="ml-2 text-red-600" onClick={() => setTeacherRules(teacherRules.filter((_, current) => current !== index))}>Remove</button>
+              <button className="ml-2 text-red-600" onClick={() => {
+                setTeacherRules(teacherRules.filter((_, current) => current !== index))
+                setTeacherRulesDirty(true)
+              }}>Remove</button>
             </span>
           ))}
         </div>
-        <Button onClick={saveTeacherRules} disabled={saving || !settings?.id}>Save workload limits</Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={saveTeacherRules} disabled={saving || !settings?.id || termLocked}>Save workload limits</Button>
+          {teacherRulesDirty && <span className="text-xs text-amber-600">Unsaved workload changes will be saved automatically when you generate.</span>}
+        </div>
       </Card>
 
       <Card className="p-4 mb-4 space-y-4">
@@ -806,13 +1074,19 @@ export default function Timetable() {
                   <td className="p-2">{item.assignedTeacher?.fullName ?? teachers.find((value) => Number(value.id) === Number(item.assignedTeacherId))?.fullName ?? 'Any qualified teacher'}</td>
                   <td className="p-2">{item.lessonsPerWeek}</td><td className="p-2">{item.maxLessonsPerDay}</td>
                   <td className="p-2">{item.requiresDoublePeriod ? 'Yes' : 'No'}</td>
-                  <td className="p-2"><Button size="sm" variant="danger" onClick={() => setRequirements(requirements.filter((_, current) => current !== index))}>Remove</Button></td>
+                  <td className="p-2"><Button size="sm" variant="danger" onClick={() => {
+                    setRequirements(requirements.filter((_, current) => current !== index))
+                    setRequirementsDirty(true)
+                  }}>Remove</Button></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <Button onClick={saveRequirements} disabled={saving || !settings?.id}>Save weekly requirements</Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={saveRequirements} disabled={saving || !settings?.id || termLocked}>Save weekly requirements</Button>
+          {requirementsDirty && <span className="text-xs text-amber-600">Unsaved requirement changes will be saved automatically when you generate.</span>}
+        </div>
       </Card>
 
       <Card className="p-4 mb-4 space-y-3">
@@ -828,26 +1102,44 @@ export default function Timetable() {
 
       <Card className="p-4 mb-4 space-y-3">
         <h2 className="font-semibold text-lg">6. Generate a conflict-free draft</h2>
-        <p className="text-sm text-slate-600">Generation checks exact weekly loads, teacher qualifications and availability, class/teacher/room clashes, daily limits, and double periods. An infeasible schedule is rejected without saving a draft.</p>
-        <Button onClick={generate} disabled={saving || !settings?.id || !requirements.length}>Generate timetable</Button>
-        {generatedEntries.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead><tr className="text-left text-slate-500 border-b">
-                <th className="p-2">Day</th><th className="p-2">Period</th><th className="p-2">Class</th>
-                <th className="p-2">Subject</th><th className="p-2">Teacher</th><th className="p-2">Room</th>
-              </tr></thead>
-              <tbody>
-                {generatedEntries.map((entry) => (
-                  <tr key={entry.id} className="border-b">
-                    <td className="p-2">{DAYS.find((day) => day.value === entry.day)?.label ?? entry.day}</td>
-                    <td className="p-2">{entry.period?.name}</td><td className="p-2">{entry.class?.name}</td>
-                    <td className="p-2">{entry.subject?.name}</td><td className="p-2">{entry.teacher?.fullName}</td>
-                    <td className="p-2">{entry.room?.name ?? '-'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <p className="text-sm text-slate-600">Generation checks exact weekly loads, teacher qualifications and availability, class/teacher/room clashes, daily limits, and double periods. Any unsaved settings are saved automatically first, and an infeasible schedule is rejected without saving a draft.</p>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+          <span>{settings?.id ? 'Schedule settings saved' : 'Schedule settings will be created'}</span>
+          <span>{requirements.length} weekly requirement{requirements.length === 1 ? '' : 's'}</span>
+          <span>{periods.filter((period) => !period.isBreak).length} teaching periods/day</span>
+        </div>
+        {termLocked && (
+          <p className="text-sm text-amber-700">Select an unlocked term to enable generation.</p>
+        )}
+        {!requirements.length && (
+          <p className="text-sm text-slate-500">Add at least one weekly class/subject requirement in step 4 to start generation.</p>
+        )}
+        <Button
+          onClick={generate}
+          disabled={saving || generating || !termId || termLocked || !requirements.length}
+        >
+          {generating ? 'Generating...' : 'Generate timetable'}
+        </Button>
+        {generating && (
+          <div className="space-y-1">
+            <div
+              className="h-2 w-full overflow-hidden rounded-full bg-slate-200"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.min(100, Math.max(0, generationProgress))}
+            >
+              <div
+                className="h-full rounded-full bg-primary-600 transition-all duration-300"
+                style={{ width: `${Math.min(100, Math.max(5, generationProgress))}%` }}
+              />
+            </div>
+            <p className="text-xs text-slate-500">{generationProgress}% complete</p>
+          </div>
+        )}
+        {generationError && (
+          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            {generationError}
           </div>
         )}
       </Card>
@@ -861,6 +1153,7 @@ export default function Timetable() {
               onChange={(event) => {
                 setSelectedVersionId(event.target.value)
                 setComparison(null)
+                setEditingEntryId('')
               }}
               options={versions.map((version) => ({
                 value: version.id,
@@ -868,7 +1161,33 @@ export default function Timetable() {
               }))}
               placeholder="Choose a timetable version" />
           </div>
-          {activeVersion && <Button variant="secondary" onClick={downloadVersion}>Export CSV</Button>}
+          {activeVersion && versionClasses.length > 0 && (
+            <div className="min-w-[200px] flex-1">
+              <Select label="Class timetable" value={selectedClassId}
+                onChange={(event) => {
+                  setSelectedClassId(event.target.value)
+                  setEditingEntryId('')
+                }}
+                options={versionClasses.map((item) => ({ value: item.id, label: item.name }))}
+                placeholder={isAdmin ? 'All classes' : 'All classes I can view'} />
+            </div>
+          )}
+          {activeVersion && (
+            <Button
+              variant="secondary"
+              onClick={() => downloadVersion(selectedClassId ? Number(selectedClassId) : null)}
+              disabled={downloading}
+            >
+              <Download className="w-4 h-4" />
+              {downloading
+                ? 'Preparing CSV...'
+                : selectedClassId
+                  ? `Download ${selectedClass?.name ?? 'class'} CSV`
+                  : isAdmin
+                    ? 'Export all classes CSV'
+                    : 'Download CSV'}
+            </Button>
+          )}
           {isAdmin && activeVersion?.status === 'DRAFT' && <Button onClick={publishVersion}>Publish timetable</Button>}
           {isAdmin && activeVersion?.status === 'PUBLISHED' && <Button variant="secondary" onClick={unpublishVersion}>Unpublish</Button>}
           {isAdmin && activeVersion && activeVersion.status !== 'PUBLISHED' && activeVersion.status !== 'ARCHIVED' &&
@@ -876,9 +1195,20 @@ export default function Timetable() {
         </div>
         {activeVersion && (
           <>
-            <p className="text-sm text-slate-600">
-              {activeVersion.name} · {activeVersion.status.toLowerCase()} · {generatedEntries.length} lesson assignments
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-slate-600">
+                {activeVersion.name} · {activeVersion.status.toLowerCase()} · {visibleEntries.length} lesson assignments
+                {selectedClass ? ` · ${selectedClass.name}` : ''}
+              </p>
+              <p className="text-xs text-slate-500">
+                {versionClasses.length > 0
+                  ? 'Choose a class to view its grid or download a class-specific CSV.'
+                  : 'No lesson assignments are visible in this version for your account.'}
+              </p>
+            </div>
+            {selectedClass && (
+              <ClassTimetableGrid version={activeVersion} entries={visibleEntries} className={selectedClass.name} />
+            )}
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead><tr className="text-left text-slate-500 border-b">
@@ -887,7 +1217,7 @@ export default function Timetable() {
                   {isAdmin && activeVersion.status === 'DRAFT' && <th className="p-2">Actions</th>}
                 </tr></thead>
                 <tbody>
-                  {generatedEntries.map((entry) => (
+                  {visibleEntries.map((entry) => (
                     <tr key={entry.id} className="border-b">
                       <td className="p-2">
                         {editingEntryId === String(entry.id)
@@ -998,7 +1328,7 @@ export default function Timetable() {
           <div className="grid md:grid-cols-4 gap-3 items-end">
             <Select label="Lesson" value={substitutionForm.entryId}
               onChange={(event) => setSubstitutionForm({ ...substitutionForm, entryId: event.target.value })}
-              options={generatedEntries.map((entry) => ({ value: entry.id, label: `${entry.class?.name} · ${entry.subject?.name} · ${DAYS[entry.day - 1]?.label} ${entry.period?.name}` }))} />
+              options={visibleEntries.map((entry) => ({ value: entry.id, label: `${entry.class?.name} · ${entry.subject?.name} · ${DAYS[entry.day - 1]?.label} ${entry.period?.name}` }))} />
             <Select label="Substitute teacher" value={substitutionForm.substituteTeacherId}
               onChange={(event) => setSubstitutionForm({ ...substitutionForm, substituteTeacherId: event.target.value })}
               options={teachers.map((teacher) => ({ value: teacher.id, label: teacher.fullName }))} />

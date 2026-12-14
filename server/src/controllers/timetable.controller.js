@@ -39,6 +39,22 @@ export const getTimetable = async (req, res) => {
     if (classId) where.classId = Number(classId);
     if (teacherId) where.teacherId = Number(teacherId);
 
+    if (req.user.role === "STUDENT") {
+      const own = await prisma.student.findUnique({
+        where: { userId: Number(req.user.id) },
+        select: { classId: true },
+      });
+      if (!own?.classId) return success(res, [], "Timetable fetched");
+      where.classId = own.classId;
+    } else if (req.user.role === "TEACHER") {
+      const own = await prisma.teacher.findUnique({
+        where: { userId: Number(req.user.id) },
+        select: { id: true },
+      });
+      if (!own) return success(res, [], "Timetable fetched");
+      where.teacherId = own.id;
+    }
+
     const slots = await prisma.timetableSlot.findMany({
       where,
       include: { class: true, teacher: true, subject: true },
@@ -709,10 +725,19 @@ const runGenerationJob = async (jobId, settingsId, schoolId, requestedById, sour
       if (!currentSettings || currentSettings.term.isLocked) {
         throw new Error("Timetable settings are unavailable or the term has been locked.");
       }
+      const generatedAt = new Intl.DateTimeFormat("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+        timeZone: "UTC",
+      }).format(new Date());
       const version = await tx.timetableVersion.create({
         data: {
           settingsId,
-          name: `Generated ${new Date().toISOString()}`,
+          name: `Generated ${generatedAt}`,
           createdById: requestedById,
         },
       });
@@ -749,6 +774,55 @@ const runGenerationJob = async (jobId, settingsId, schoolId, requestedById, sour
   }
 };
 
+const validateGenerationRequest = (settings) => {
+  const errors = [];
+  const workingDays = [...new Set((settings.workingDays ?? []).map(Number))];
+  const periods = settings.periods ?? [];
+  const requirements = settings.requirements ?? [];
+  const teachingPeriods = periods.filter((period) => !period.isBreak);
+  if (!workingDays.length) errors.push("Configure at least one working day before generating.");
+  if (!teachingPeriods.length) errors.push("Configure at least one teaching period before generating.");
+  if (!requirements.length) {
+    errors.push("Add at least one weekly class/subject requirement before generating.");
+    return errors;
+  }
+  if (!workingDays.length || !teachingPeriods.length) return errors;
+
+  const weeklyCapacity = workingDays.length * teachingPeriods.length;
+  const classLoad = new Map();
+  for (const requirement of requirements) {
+    const classId = Number(requirement.classId);
+    const classLabel = requirement.class?.name ?? `Class ${classId}`;
+    const subjectLabel = requirement.subject?.name ?? `Subject ${requirement.subjectId}`;
+    const lessons = Number(requirement.lessonsPerWeek);
+    const dailyLimit = Number(requirement.maxLessonsPerDay ?? 2);
+    if (!Number.isInteger(lessons) || lessons < 1) {
+      errors.push(`${classLabel}: ${subjectLabel} must have at least one weekly lesson.`);
+      continue;
+    }
+    if (requirement.requiresDoublePeriod && lessons < 2) {
+      errors.push(`${classLabel}: ${subjectLabel} needs at least two weekly lessons to form a double period.`);
+    }
+    if (Number.isInteger(dailyLimit) && dailyLimit > 0 && lessons > dailyLimit * workingDays.length) {
+      errors.push(
+        `${classLabel}: ${subjectLabel} needs ${lessons} weekly lessons, but a daily limit of ${dailyLimit} across ${workingDays.length} days only allows ${dailyLimit * workingDays.length}.`,
+      );
+    }
+    const current = classLoad.get(classId) ?? { label: classLabel, lessons: 0 };
+    current.lessons += lessons;
+    if (requirement.class?.name) current.label = requirement.class.name;
+    classLoad.set(classId, current);
+  }
+  for (const { label, lessons } of classLoad.values()) {
+    if (lessons > weeklyCapacity) {
+      errors.push(
+        `${label}: ${lessons} weekly lessons exceed the ${weeklyCapacity} available periods (${workingDays.length} days × ${teachingPeriods.length} periods).`,
+      );
+    }
+  }
+  return errors;
+};
+
 export const createGenerationJob = async (req, res) => {
   try {
     const settingsId = Number(req.body.settingsId);
@@ -759,10 +833,21 @@ export const createGenerationJob = async (req, res) => {
     }
     const settings = await prisma.timetableSettings.findFirst({
       where: { id: settingsId, schoolId: req.user.schoolId },
-      include: { term: { select: { isLocked: true } } },
+      include: {
+        term: { select: { isLocked: true } },
+        periods: { orderBy: { orderIndex: "asc" } },
+        requirements: {
+          include: {
+            class: { select: { id: true, name: true } },
+            subject: { select: { id: true, name: true } },
+          },
+        },
+      },
     });
     if (!settings) return error(res, "Timetable settings not found", 404);
     if (settings.term.isLocked) return error(res, "Cannot generate a timetable for a locked term", 400);
+    const readinessErrors = validateGenerationRequest(settings);
+    if (readinessErrors.length) return error(res, readinessErrors.join(" "), 400);
     const job = await prisma.timetableGenerationJob.create({
       data: { settingsId, requestedById: req.user.id },
       select: { jobId: true, status: true, progress: true, createdAt: true },
