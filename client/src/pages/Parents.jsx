@@ -492,7 +492,7 @@ export default function Parents() {
           </div>
         ) : (
           <div className="mb-4 rounded-xl border border-surface-200 bg-surface-50 px-4 py-3 text-sm text-slate-600">
-            Updating the name or email also updates this parent's login account.
+            Updating the name or email also updates this parent&apos;s login account.
           </div>
         )}
         <form id="parent-form" onSubmit={handleSubmit} className="space-y-4">

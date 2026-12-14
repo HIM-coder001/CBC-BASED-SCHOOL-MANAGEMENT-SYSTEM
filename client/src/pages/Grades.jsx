@@ -110,7 +110,6 @@ const SCORE_SELECT_BY_BAND = {
 }
 const scoreBand = (score) => String(score ?? '').slice(0, 2)
 const scoreBadge = (score) => SCORE_BADGE_BY_BAND[scoreBand(score)] ?? 'gray'
-const normalizeGrade = (grade) => String(grade ?? '').trim().toLowerCase().replace(/^grade\s*/, '')
 const SCORE_LEVELS = [
   { code: 'EE1', label: 'Exceeding Expectations 1', points: 8 },
   { code: 'EE2', label: 'Exceeding Expectations 2', points: 7 },

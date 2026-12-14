@@ -14,7 +14,7 @@ import {
 import { tpadAPI, fetchAllTeachers, apiErrorMessage } from '../api'
 import { useAuthStore } from '../store'
 import { useActivePeriod } from '../utils/useActivePeriod'
-import { notifySuccess, notifyError } from '../utils/toast'
+import { notifySuccess } from '../utils/toast'
 import { Plus, Eye, Edit2, CheckCircle, XCircle, ClipboardCheck } from 'lucide-react'
 
 const TERMS = ['1', '2', '3']

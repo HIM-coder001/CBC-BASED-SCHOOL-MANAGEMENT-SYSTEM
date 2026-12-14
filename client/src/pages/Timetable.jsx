@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Download } from 'lucide-react'
 import Layout from '../components/Layout'
 import { Card, Button, Input, Select, PageHeader, Alert } from '../components/ui'
-import { academicAPI, timetableAPI, classAPI, teacherAPI, fetchAllTeachers } from '../api'
+import { academicAPI, timetableAPI, classAPI, fetchAllTeachers } from '../api'
 import { useAuthStore } from '../store'
 
 const DAYS = [
