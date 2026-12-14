@@ -32,6 +32,14 @@ model School {
   subjects      Subject[]
   rooms         Room[]
   timetableSettings TimetableSettings[]
+  routes        Route[]
+  vehicles      Vehicle[]
+  drivers       Driver[]
+  books         Book[]
+  events        SchoolEvent[]
+  notificationLogs NotificationLog[]
+  subscription  SchoolSubscription?
+  subscriptionPayments SubscriptionPayment[]
 }
 
 model User {
@@ -40,11 +48,13 @@ model User {
   email     String   @unique
   password  String
   role      Role
-  schoolId  Int      @default(1)
+  schoolId  Int     
   school    School   @relation(fields: [schoolId], references: [id])
 
-  passwordResetToken   String?
-  passwordResetExpires DateTime?
+  passwordResetToken     String?
+  passwordResetExpires   DateTime?
+  passwordResetAttempts  Int       @default(0)
+  passwordResetLastSentAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -61,6 +71,7 @@ model User {
   createdTimetables TimetableVersion[] @relation("TimetableVersionCreator")
   requestedTimetableJobs TimetableGenerationJob[] @relation("TimetableJobRequester")
   createdTimetableTemplates TimetableTemplate[] @relation("TimetableTemplateCreator")
+  refreshTokens    RefreshToken[]
 }
 
 model Student {
@@ -71,7 +82,7 @@ model Student {
   dob         DateTime
   nemisUpi    String?
 
-  schoolId Int    @default(1)
+  schoolId Int   
   school   School @relation(fields: [schoolId], references: [id])
 
   userId Int? @unique
@@ -112,7 +123,7 @@ model Teacher {
   subject  String
   nemisUpi String?
 
-  schoolId Int    @default(1)
+  schoolId Int   
   school   School @relation(fields: [schoolId], references: [id])
 
   userId Int  @unique
@@ -142,7 +153,7 @@ model Class {
   grade  String
   stream String
 
-  schoolId Int    @default(1)
+  schoolId Int   
   school   School @relation(fields: [schoolId], references: [id])
 
   students    Student[]
@@ -163,6 +174,7 @@ model LearningArea {
 
   strands      Strand[]
   competencies Competency[]
+  assessments  Assessment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -183,7 +195,6 @@ model SubStrand {
   name     String
   strandId Int
   strand   Strand @relation(fields: [strandId], references: [id])
-  assessments Assessment[]
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 }
@@ -192,13 +203,16 @@ model Assessment {
   id             Int             @id @default(autoincrement())
   studentId      Int
   student        Student         @relation(fields: [studentId], references: [id])
-  subStrandId    Int
-  subStrand      SubStrand       @relation(fields: [subStrandId], references: [id])
+  learningAreaId Int
+  learningArea   LearningArea    @relation(fields: [learningAreaId], references: [id])
   score          String
   term           String
   assessmentType AssessmentType?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @default(now()) @updatedAt
+
+  @@unique([studentId, learningAreaId, term])
+  @@index([learningAreaId])
 }
 
 model ReportCard {
@@ -349,7 +363,7 @@ model LearnerProfile {
 
 model FeeStructure {
   id          Int    @id @default(autoincrement())
-  schoolId    Int    @default(1)
+  schoolId    Int   
   school      School @relation(fields: [schoolId], references: [id])
   grade       String
   term        String
@@ -419,7 +433,7 @@ model MpesaTransaction {
 
 model SchoolSettings {
   id                    Int     @id @default(autoincrement())
-  schoolId              Int     @default(1)
+  schoolId              Int    
   school                School  @relation(fields: [schoolId], references: [id])
   schoolName            String  @default("SchoolHub CBC Academy")
   address               String?
@@ -434,13 +448,15 @@ model SchoolSettings {
   smsReportCardAlerts   Boolean @default(false)
   emailEnabled          Boolean @default(false)
   updatedAt             DateTime @default(now()) @updatedAt
+
+  @@unique([schoolId])
 }
 
 // ── Academic calendar ─────────────────────────────────────────────────────
 
 model AcademicYear {
   id        Int      @id @default(autoincrement())
-  schoolId  Int      @default(1)
+  schoolId  Int     
   school    School   @relation(fields: [schoolId], references: [id])
   year      Int
   isCurrent Boolean  @default(false)
@@ -458,7 +474,49 @@ model Term {
   academicYearId Int
   academicYear   AcademicYear @relation(fields: [academicYearId], references: [id])
   timetableSettings TimetableSettings[]
+  subscriptionPayments SubscriptionPayment[]
   createdAt      DateTime     @default(now())
+}
+
+// ── Subscriptions & billing ───────────────────────────────────────────────
+
+model SchoolSubscription {
+  id          Int              @id @default(autoincrement())
+  schoolId    Int              @unique
+  school      School           @relation(fields: [schoolId], references: [id])
+  plan        SubscriptionPlan @default(SHULE)
+  trialEndsAt DateTime?
+  periodStart DateTime?
+  periodEnd   DateTime?
+  graceDays   Int              @default(7)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @default(now()) @updatedAt
+}
+
+model SubscriptionPayment {
+  id               Int                       @id @default(autoincrement())
+  schoolId         Int
+  school           School                    @relation(fields: [schoolId], references: [id])
+  plan             SubscriptionPlan
+  termId           Int?
+  term             Term?                     @relation(fields: [termId], references: [id])
+  termName         String
+  amount           Float
+  phone            String?
+  status           SubscriptionPaymentStatus @default(PENDING)
+  method           String                    @default("MPESA")
+  checkoutRequestId String?                  @unique
+  mpesaReceipt     String?
+  reference        String?
+  notes            String?
+  periodStart      DateTime?
+  periodEnd        DateTime?
+  initiatedById    Int?
+  confirmedById    Int?
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @default(now()) @updatedAt
+
+  @@index([schoolId, createdAt])
 }
 
 // ── Operations ────────────────────────────────────────────────────────────
@@ -468,7 +526,7 @@ model Subject {
   name           String
   code           String?
   grade          String?
-  schoolId       Int             @default(1)
+  schoolId       Int            
   school         School          @relation(fields: [schoolId], references: [id])
   qualifications TeacherSubject[]
   requirements   ClassSubjectRequirement[]
@@ -497,7 +555,7 @@ model TimetableSlot {
 
 model TimetableSettings {
   id                Int              @id @default(autoincrement())
-  schoolId          Int              @default(1)
+  schoolId          Int             
   school            School           @relation(fields: [schoolId], references: [id])
   termId            Int
   term              Term             @relation(fields: [termId], references: [id])
@@ -596,7 +654,7 @@ model TimetableTeacherRule {
 
 model Room {
   id        Int              @id @default(autoincrement())
-  schoolId  Int              @default(1)
+  schoolId  Int             
   school    School           @relation(fields: [schoolId], references: [id])
   name      String
   capacity  Int?
@@ -676,7 +734,7 @@ model TimetableGenerationJob {
 
 model TimetableTemplate {
   id          Int      @id @default(autoincrement())
-  schoolId    Int      @default(1)
+  schoolId    Int     
   name        String
   classGroup  String   @default("default")
   settings    Json
@@ -707,6 +765,8 @@ model Substitution {
 
 model Route {
   id        Int            @id @default(autoincrement())
+  schoolId  Int
+  school    School         @relation(fields: [schoolId], references: [id])
   name      String
   zone      String?
   fee       Float          @default(0)
@@ -714,25 +774,36 @@ model Route {
   vehicle   Vehicle?       @relation(fields: [vehicleId], references: [id])
   students  StudentRoute[]
   createdAt DateTime       @default(now())
+
+  @@index([schoolId])
 }
 
 model Vehicle {
   id           Int     @id @default(autoincrement())
-  plateNumber  String  @unique
+  schoolId     Int
+  school       School  @relation(fields: [schoolId], references: [id])
+  plateNumber  String
   capacity     Int?
   driverId     Int?
   driver       Driver? @relation(fields: [driverId], references: [id])
   routes       Route[]
   createdAt    DateTime @default(now())
+
+  @@unique([schoolId, plateNumber])
+  @@index([schoolId])
 }
 
 model Driver {
   id        Int       @id @default(autoincrement())
+  schoolId  Int
+  school    School    @relation(fields: [schoolId], references: [id])
   fullName  String
   phone     String
   licenseNo String?
   vehicles  Vehicle[]
   createdAt DateTime  @default(now())
+
+  @@index([schoolId])
 }
 
 model StudentRoute {
@@ -757,20 +828,28 @@ model DisciplineRecord {
   date        DateTime @default(now())
   recordedById Int?
   createdAt   DateTime @default(now())
+
+  @@index([studentId])
 }
 
 model SchoolEvent {
   id          Int      @id @default(autoincrement())
+  schoolId    Int
+  school      School   @relation(fields: [schoolId], references: [id])
   title       String
   description String?  @db.LongText
   startDate   DateTime
   endDate     DateTime?
   location    String?
   createdAt   DateTime @default(now())
+
+  @@index([schoolId])
 }
 
 model Book {
   id        Int        @id @default(autoincrement())
+  schoolId  Int
+  school    School     @relation(fields: [schoolId], references: [id])
   title     String
   author    String?
   isbn      String?
@@ -778,6 +857,8 @@ model Book {
   available Int        @default(1)
   loans     BookLoan[]
   createdAt DateTime   @default(now())
+
+  @@index([schoolId])
 }
 
 model BookLoan {
@@ -811,7 +892,7 @@ model TpadSubmission {
 
 model ExamSession {
   id        Int          @id @default(autoincrement())
-  schoolId  Int          @default(1)
+  schoolId  Int         
   school    School       @relation(fields: [schoolId], references: [id])
   name      String
   type      ExamType     @default(MOCK)
@@ -852,12 +933,30 @@ model ExamResult {
 
 model NotificationLog {
   id        Int      @id @default(autoincrement())
+  schoolId  Int?
+  school    School?  @relation(fields: [schoolId], references: [id])
   channel   String
   recipient String
   template  String
   status    String
   payload   Json?
   createdAt DateTime @default(now())
+
+  @@index([schoolId])
+}
+
+model RefreshToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  userAgent String?
+  ip        String?
+
+  @@index([userId])
 }
 
 model AuditLog {
@@ -909,6 +1008,7 @@ enum LearnerProfileLevel {
 }
 
 enum Role {
+  PLATFORM_ADMIN
   ADMIN
   TEACHER
   STUDENT
@@ -976,6 +1076,18 @@ enum PaymentMethod {
 }
 
 enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum SubscriptionPlan {
+  MSINGI
+  SHULE
+  TAASISI
+}
+
+enum SubscriptionPaymentStatus {
   PENDING
   COMPLETED
   FAILED
