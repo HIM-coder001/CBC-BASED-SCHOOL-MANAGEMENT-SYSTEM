@@ -2,14 +2,26 @@ import { useState, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import Layout from '../components/Layout'
 import { Card, Button, Alert, EmptyState, SkeletonTable, PageHeader, Badge, StatCard, TextArea, Select } from '../components/ui'
-import { parentAPI, teacherAPI, exportAPI, feeAPI } from '../api'
+import { parentAPI, fetchAllTeachers, exportAPI, feeAPI, apiErrorMessage } from '../api'
 import { useAuthStore } from '../store'
+import { useSubscription } from '../context/SubscriptionContext'
 import { Heart, Download, Send, CalendarCheck, ClipboardList, BarChart3, MessageSquare, GraduationCap, School, DollarSign, CreditCard, FileText } from 'lucide-react'
 
 const TABS = ['Overview', 'Grades', 'Report Cards', 'Attendance', 'Assignments', 'Messages', 'Fees']
+const NOW = new Date()
+const CURRENT_YEAR = NOW.getFullYear()
+const CURRENT_MONTH = NOW.getMonth() + 1
+const CURRENT_TERM = String(CURRENT_MONTH <= 4 ? 1 : CURRENT_MONTH <= 8 ? 2 : 3)
+const FEE_YEARS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1].map(String)
+const scoreBadge = (score) => ({ EE: 'success', ME: 'info', AE: 'warning', BE: 'danger' }[String(score ?? '').slice(0, 2)] ?? 'gray')
+const scorePoints = (score) => ({ EE1: 8, EE2: 7, ME1: 6, ME2: 5, AE1: 4, AE2: 3, BE1: 2, BE2: 1, EE: 8, ME: 6, AE: 4, BE: 2 }[score] ?? null)
 
 export default function ParentPortal() {
   const { user } = useAuthStore()
+  const { hasFeature } = useSubscription()
+  const canMessage = hasFeature('messaging')
+  const canMpesa = hasFeature('mpesa')
+  const visibleTabs = TABS.filter(t => t !== 'Messages' || canMessage)
   const [parentId, setParentId]         = useState(null)
   const [children, setChildren]         = useState([])
   const [selectedChild, setSelectedChild] = useState(null)
@@ -28,8 +40,10 @@ export default function ParentPortal() {
 
   // Fee state
   const [feeStatement, setFeeStatement] = useState(null)
-  const [feeTerm, setFeeTerm]           = useState('1')
-  const [feeYear, setFeeYear]           = useState('2026')
+  const [feeError, setFeeError]         = useState('')
+  const [feeTerm, setFeeTerm]           = useState(CURRENT_TERM)
+  const [feeYear, setFeeYear]           = useState(String(CURRENT_YEAR))
+  const [feeYears, setFeeYears]         = useState(FEE_YEARS)
   const [mpesaPhone, setMpesaPhone]     = useState('')
   const [mpesaAmount, setMpesaAmount]   = useState('')
   const [mpesaLoading, setMpesaLoading] = useState(false)
@@ -37,6 +51,9 @@ export default function ParentPortal() {
 
   const location = useLocation()
   useEffect(() => { if (user?.id) fetchParent() }, [user, location.search])
+  useEffect(() => {
+    if (!canMessage && tab === 'Messages') setTab('Overview')
+  }, [canMessage, tab])
 
   const fetchParent = async () => {
     try {
@@ -55,7 +72,7 @@ export default function ParentPortal() {
         const preferred = paramChildId ? kids.find(k => String(k.id) === String(paramChildId)) : null
         await loadChildData(p.id, preferred ?? kids[0])
       }
-    } catch { setError('Failed to load parent data.') }
+    } catch (err) { setError(apiErrorMessage(err, 'Failed to load parent data.')) }
     finally { setLoading(false) }
   }
 
@@ -63,12 +80,13 @@ export default function ParentPortal() {
     setSelectedChild(child)
     setChildLoading(true)
     try {
+      const messagingFallback = { data: { data: [] } }
       const [gradesRes, attRes, asnRes, msgsRes, teachersRes, rcRes] = await Promise.all([
         parentAPI.getChildrenGrades(pid),
         parentAPI.getChildrenAttendance(pid),
         parentAPI.getChildrenAssignments(pid),
-        parentAPI.getMessages(pid),
-        teacherAPI.getAll(),
+        canMessage ? parentAPI.getMessages(pid).catch(() => messagingFallback) : Promise.resolve(messagingFallback),
+        canMessage ? fetchAllTeachers().catch(() => []) : Promise.resolve([]),
         parentAPI.getChildrenReportCards(pid),
       ])
       const studentData = gradesRes.data.data ?? []
@@ -78,17 +96,13 @@ export default function ParentPortal() {
       setAttendance(attSummary[child.id] ?? Object.values(attSummary)[0] ?? null)
       setAssignments(asnRes.data.data ?? [])
       setMessages(msgsRes.data.data ?? [])
-      setTeachers(teachersRes.data.data ?? [])
+      setTeachers(teachersRes)
       const rcData = rcRes.data.data ?? []
       const childRc = rcData.find(s => s.id === child.id) ?? rcData[0]
       setReportCards(childRc?.reportCards ?? [])
 
-      // Load fee statement for this child (Term 1 2026 by default)
-      try {
-        const feeRes = await feeAPI.getStatement(child.id, { term: feeTerm, year: feeYear })
-        setFeeStatement(feeRes.data.data ?? null)
-      } catch { setFeeStatement(null) }
-    } catch { setError('Failed to load child data.') }
+      await loadFeeStatement(child.id)
+    } catch (err) { setError(apiErrorMessage(err, 'Failed to load child data.')) }
     finally { setChildLoading(false) }
   }
 
@@ -170,10 +184,27 @@ export default function ParentPortal() {
   }
 
   const loadFeeStatement = async (childId, term, year) => {
+    setFeeError('')
     try {
-      const feeRes = await feeAPI.getStatement(childId, { term, year })
-      setFeeStatement(feeRes.data.data ?? null)
-    } catch { setFeeStatement(null) }
+      const params = term && year ? { term, year } : {}
+      const feeRes = await feeAPI.getStatement(childId, params)
+      const data = feeRes.data.data ?? null
+      setFeeStatement(data)
+      if (data?.period) {
+        setFeeTerm(String(data.period.term))
+        setFeeYear(String(data.period.year))
+      }
+      if (Array.isArray(data?.availablePeriods)) {
+        const years = new Set([
+          ...FEE_YEARS,
+          ...data.availablePeriods.map((period) => String(period.year)),
+        ])
+        setFeeYears([...years].sort((a, b) => Number(b) - Number(a)))
+      }
+    } catch (err) {
+      setFeeStatement(null)
+      setFeeError(apiErrorMessage(err, 'Failed to load fee statement.'))
+    }
   }
 
   if (loading) {
@@ -257,7 +288,7 @@ export default function ParentPortal() {
             {/* Tabs (hidden in Fees view) */}
             {tab !== 'Fees' && (
               <div className="flex gap-1 bg-surface-100 p-1 rounded-xl overflow-x-auto">
-                {TABS.map(t => (
+                {visibleTabs.map(t => (
                   <button key={t} onClick={() => setTab(t)}
                     className={`px-3 py-2 rounded-lg text-sm font-medium transition-all whitespace-nowrap
                       ${tab === t ? 'bg-white text-slate-800 shadow-soft' : 'text-slate-500 hover:text-slate-700'}`}>
@@ -290,12 +321,13 @@ export default function ParentPortal() {
                       ) : (
                         <div className="table-wrapper">
                           <table className="data-table">
-                            <thead><tr><th>Sub-Strand</th><th>Score</th><th>Term</th></tr></thead>
+                            <thead><tr><th>Learning Area</th><th>KJSEA Level</th><th>Points</th><th>Term</th></tr></thead>
                             <tbody>
                               {grades.slice(0, 5).map((g, i) => (
                                 <tr key={i}>
-                                  <td>{g.subStrand?.name ?? '—'}</td>
-                                  <td><Badge variant={{ EE:'success', ME:'info', AE:'warning', BE:'danger' }[g.score] ?? 'gray'}>{g.score}</Badge></td>
+                                  <td>{g.learningArea?.name ?? g.subStrand?.strand?.learningArea?.name ?? '—'}</td>
+                                  <td><Badge variant={scoreBadge(g.score)}>{g.score}</Badge></td>
+                                  <td>{scorePoints(g.score) ?? '—'}{scorePoints(g.score) ? ' / 8' : ''}</td>
                                   <td><Badge variant="brand">Term {g.term}</Badge></td>
                                 </tr>
                               ))}
@@ -319,14 +351,13 @@ export default function ParentPortal() {
                     ) : (
                       <div className="table-wrapper">
                         <table className="data-table">
-                          <thead><tr><th>Learning Area</th><th>Strand</th><th>Sub-Strand</th><th>Score</th><th>Term</th></tr></thead>
+                          <thead><tr><th>Learning Area</th><th>KJSEA Level</th><th>Points</th><th>Term</th></tr></thead>
                           <tbody>
                             {grades.map((g, i) => (
                               <tr key={i}>
-                                <td>{g.subStrand?.strand?.learningArea?.name ?? '—'}</td>
-                                <td>{g.subStrand?.strand?.name ?? '—'}</td>
-                                <td>{g.subStrand?.name ?? '—'}</td>
-                                <td><Badge variant={{ EE:'success', ME:'info', AE:'warning', BE:'danger' }[g.score] ?? 'gray'}>{g.score}</Badge></td>
+                                <td>{g.learningArea?.name ?? g.subStrand?.strand?.learningArea?.name ?? '—'}</td>
+                                <td><Badge variant={scoreBadge(g.score)}>{g.score}</Badge></td>
+                                <td>{scorePoints(g.score) ?? '—'}{scorePoints(g.score) ? ' / 8' : ''}</td>
                                 <td><Badge variant="brand">Term {g.term}</Badge></td>
                               </tr>
                             ))}
@@ -477,7 +508,7 @@ export default function ParentPortal() {
                         </button>
                       ))}
                       <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider ml-2">Year:</span>
-                      {['2025','2026','2027'].map(y => (
+                      {feeYears.map(y => (
                         <button key={y} onClick={() => { setFeeYear(y); setMpesaMsg(''); loadFeeStatement(selectedChild.id, feeTerm, y) }}
                           className={`px-3 py-1 rounded-full text-xs font-semibold border transition-all
                             ${feeYear === y ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-600 border-surface-200 hover:border-brand-400'}`}>
@@ -486,7 +517,9 @@ export default function ParentPortal() {
                       ))}
                     </div>
 
-                    {feeStatement ? (
+                    {feeError ? (
+                      <Alert type="error">{feeError}</Alert>
+                    ) : feeStatement ? (
                       <>
                         {/* Fee summary — 3 clear boxes */}
                         <div className="grid grid-cols-3 gap-3">
@@ -526,7 +559,7 @@ export default function ParentPortal() {
                         )}
 
                         {/* M-Pesa payment form */}
-                        {feeStatement.summary.balance > 0 && (
+                        {feeStatement.summary.balance > 0 && canMpesa && (
                           <div className="bg-white border-2 border-brand-200 rounded-2xl p-5 shadow-soft">
                             <div className="flex items-center gap-3 mb-4">
                               <div className="w-10 h-10 bg-brand-600 rounded-xl flex items-center justify-center shrink-0">
@@ -570,6 +603,13 @@ export default function ParentPortal() {
                                 {mpesaLoading ? '⏳ Waiting for payment…' : `Pay KES ${mpesaAmount || feeStatement.summary.balance.toLocaleString()} via M-Pesa`}
                               </button>
                             </form>
+                          </div>
+                        )}
+
+                        {feeStatement.summary.balance > 0 && !canMpesa && (
+                          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 text-sm text-amber-800">
+                            <p className="font-semibold">M-Pesa fee payments are not included in your school&apos;s current plan.</p>
+                            <p className="mt-1 text-amber-700">Please pay at the school office or ask your school administrator to upgrade to the Shule plan to enable M-Pesa.</p>
                           </div>
                         )}
 
@@ -617,7 +657,7 @@ export default function ParentPortal() {
                 )}
 
                 {/* Messages */}
-                {tab === 'Messages' && (
+                {tab === 'Messages' && canMessage && (
                   <div className="space-y-5">
                     <Card>
                       <h3 className="font-semibold text-slate-800 mb-4 flex items-center gap-2">
