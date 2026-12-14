@@ -1,6 +1,13 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
 
+const withSubmissionData = (submission) => ({
+  ...submission,
+  ...(submission?.data && typeof submission.data === "object" && !Array.isArray(submission.data)
+    ? submission.data
+    : {}),
+});
+
 export const getSubmissions = async (req, res) => {
   try {
     const { teacherId, term, year } = req.query;
@@ -20,7 +27,7 @@ export const getSubmissions = async (req, res) => {
       include: { teacher: true },
       orderBy: { updatedAt: "desc" },
     });
-    return success(res, subs, "TPAD submissions fetched");
+    return success(res, subs.map(withSubmissionData), "TPAD submissions fetched");
   } catch (err) {
     return error(res, err.message);
   }
@@ -34,10 +41,14 @@ export const upsertSubmission = async (req, res) => {
       ...(comments !== undefined && { comments }),
     };
     let tid = teacherId ? Number(teacherId) : null;
+    let nextStatus = status ?? "DRAFT";
     if (req.user.role === "TEACHER") {
       const teacher = await prisma.teacher.findUnique({ where: { userId: req.user.id } });
       if (!teacher) return error(res, "Teacher profile not found", 404);
       tid = teacher.id;
+      if (!["DRAFT", "SUBMITTED"].includes(nextStatus)) {
+        return error(res, "Teachers may only save drafts or submit for review", 403);
+      }
     }
     if (!tid || !term || !year) return error(res, "teacherId, term, year required", 400);
     const teacher = await prisma.teacher.findUnique({ where: { id: tid } });
@@ -47,11 +58,11 @@ export const upsertSubmission = async (req, res) => {
 
     const sub = await prisma.tpadSubmission.upsert({
       where: { teacherId_term_year: { teacherId: tid, term, year: Number(year) } },
-      update: { data: submissionData, status: status ?? "DRAFT" },
-      create: { teacherId: tid, term, year: Number(year), data: submissionData, status: status ?? "DRAFT" },
+      update: { data: submissionData, status: nextStatus },
+      create: { teacherId: tid, term, year: Number(year), data: submissionData, status: nextStatus },
       include: { teacher: true },
     });
-    return success(res, sub, "TPAD submission saved");
+    return success(res, withSubmissionData(sub), "TPAD submission saved");
   } catch (err) {
     return error(res, err.message);
   }
@@ -75,7 +86,7 @@ export const reviewSubmission = async (req, res) => {
       data: { status, reviewedBy: req.user.id },
       include: { teacher: true },
     });
-    return success(res, sub, "TPAD reviewed");
+    return success(res, withSubmissionData(sub), "TPAD reviewed");
   } catch (err) {
     if (err.code === "P2025") return error(res, "Not found", 404);
     return error(res, err.message);
