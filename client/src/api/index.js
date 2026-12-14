@@ -1,40 +1,66 @@
 import axios from 'axios'
 import { useAuthStore } from '../store/index'
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+const API_BASE_URL = import.meta.env.VITE_API_URL || '/api'
 
 const api = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
   headers: { 'Content-Type': 'application/json' },
 })
 
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token')
-  if (token) config.headers.Authorization = `Bearer ${token}`
-  return config
-})
+let refreshPromise = null
+const PUBLIC_AUTH_PATHS = ['/login', '/register', '/reset-password', '/forgot-password', '/landing']
 
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      useAuthStore.getState().logout()
-      window.location.href = '/login'
+  async (error) => {
+    const original = error.config
+    const status = error.response?.status
+    const url = original?.url ?? ''
+    const skipRefresh = url.includes('/auth/login') || url.includes('/auth/refresh') || url.includes('/auth/logout') || url.includes('/auth/register-school')
+
+    if (status === 401 && original && !original._retry && !skipRefresh) {
+      original._retry = true
+      try {
+        if (!refreshPromise) {
+          refreshPromise = api.post('/auth/refresh').finally(() => {
+            refreshPromise = null
+          })
+        }
+        await refreshPromise
+        return api(original)
+      } catch {
+        useAuthStore.getState().logout()
+        if (!PUBLIC_AUTH_PATHS.includes(window.location.pathname)) {
+          window.location.href = '/login'
+        }
+      }
     }
     return Promise.reject(error)
   }
 )
 
+export const apiErrorMessage = (err, fallback = 'Something went wrong. Please try again.') => {
+  const serverMessage = err?.response?.data?.message
+  if (serverMessage) return serverMessage
+  if (err?.code === 'ERR_NETWORK') return 'Could not reach the server. Check your connection and try again.'
+  return fallback
+}
+
 export const authAPI = {
   login: (email, password) => api.post('/auth/login', { email, password }),
   registerSchool: (data) => api.post('/auth/register-school', data),
   forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
-  resetPassword: (token, password) => api.post('/auth/reset-password', { token, password }),
+  resetPassword: (email, code, password) => api.post('/auth/reset-password', { email, code, password }),
   adminResetPassword: (userId, password) => api.post('/auth/admin-reset-password', { userId, password }),
+  me: () => api.get('/auth/me'),
+  refresh: () => api.post('/auth/refresh'),
+  logout: () => api.post('/auth/logout'),
 }
 
 export const userAPI = {
-  getAll: () => api.get('/users'),
+  getAll: (params) => api.get('/users', { params }),
   getById: (id) => api.get(`/users/${id}`),
   create: (data) => api.post('/users', data),
   update: (id, data) => api.put(`/users/${id}`, data),
@@ -59,6 +85,60 @@ export const teacherAPI = {
   delete: (id) => api.delete(`/teachers/${id}`),
 }
 
+const ROSTER_PAGE_LIMIT = 200
+const ROSTER_MAX_PAGES = 100
+
+export const fetchAllStudents = async (params = {}) => {
+  const all = []
+  let page = 1
+  let total = Infinity
+  while (all.length < total) {
+    if (page > ROSTER_MAX_PAGES) break
+    const { data } = await studentAPI.getAll({ ...params, page, limit: ROSTER_PAGE_LIMIT })
+    const payload = data?.data
+    const batch = payload?.students ?? (Array.isArray(payload) ? payload : [])
+    all.push(...batch)
+    total = Number(payload?.total ?? all.length)
+    if (!batch.length) break
+    page += 1
+  }
+  return all
+}
+
+export const fetchAllTeachers = async (params = {}) => {
+  const all = []
+  let page = 1
+  let total = Infinity
+  while (all.length < total) {
+    if (page > ROSTER_MAX_PAGES) break
+    const { data } = await teacherAPI.getAll({ ...params, page, limit: ROSTER_PAGE_LIMIT })
+    const payload = data?.data
+    const batch = payload?.teachers ?? (Array.isArray(payload) ? payload : [])
+    all.push(...batch)
+    total = Number(payload?.total ?? all.length)
+    if (!batch.length) break
+    page += 1
+  }
+  return all
+}
+
+export const fetchAllParents = async (params = {}) => {
+  const all = []
+  let page = 1
+  let total = Infinity
+  while (all.length < total) {
+    if (page > ROSTER_MAX_PAGES) break
+    const { data } = await parentAPI.getAll({ ...params, page, limit: ROSTER_PAGE_LIMIT })
+    const payload = data?.data
+    const batch = payload?.parents ?? (Array.isArray(payload) ? payload : [])
+    all.push(...batch)
+    total = Number(payload?.total ?? all.length)
+    if (!batch.length) break
+    page += 1
+  }
+  return all
+}
+
 export const classAPI = {
   getAll: (params) => api.get('/classes', { params }),
   getById: (id) => api.get(`/classes/${id}`),
@@ -72,6 +152,7 @@ export const attendanceAPI = {
   getClassAttendance: (classId, params) => api.get(`/attendance/class/${classId}`, { params }),
   getReport: (params) => api.get('/attendance/report', { params }),
   create: (data) => api.post('/attendance', data),
+  bulkCreate: (data) => api.post('/attendance/bulk', data),
   update: (id, data) => api.put(`/attendance/${id}`, data),
   delete: (id) => api.delete(`/attendance/${id}`),
 }
@@ -95,6 +176,17 @@ export const assignmentAPI = {
 
 export const assessmentAPI = {
   getAll: (params) => api.get('/assessments', { params }),
+  getMarkbook: (params) => api.get('/assessments/markbook', { params }),
+  saveMatrix: (data) => api.post('/assessments/matrix', data),
+  downloadTemplate: (params) => api.get('/assessments/import/template', { params, responseType: 'blob' }),
+  importMarks: (file, params) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return api.post('/assessments/import', fd, {
+      params,
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
   create: (data) => api.post('/assessments', data),
   bulkCreate: (data) => api.post('/assessments/bulk', data),
   update: (id, data) => api.put(`/assessments/${id}`, data),
@@ -126,9 +218,10 @@ export const learnerProfileAPI = {
 }
 
 export const parentAPI = {
-  getAll: () => api.get('/parents'),
+  getAll: (params) => api.get('/parents', { params }),
   getMe: () => api.get('/parents/me'),
   getDetails: (id) => api.get(`/parents/${id}`),
+  linkStudents: (id, data) => api.put(`/parents/${id}/students`, data),
   getChildrenGrades: (parentId) => api.get(`/parents/${parentId}/grades`),
   getChildrenReportCards: (parentId) => api.get(`/parents/${parentId}/report-cards`),
   getChildrenAttendance: (parentId, params) => api.get(`/parents/${parentId}/attendance`, { params }),
@@ -142,8 +235,9 @@ export const parentAPI = {
 }
 
 export const reportCardAPI = {
-  getAll: () => api.get('/report-cards'),
+  getAll: (params) => api.get('/report-cards', { params }),
   generate: (data) => api.post('/report-cards/generate', data),
+  delete: (id) => api.delete(`/report-cards/${id}`),
 }
 
 export const settingsAPI = {
@@ -160,6 +254,7 @@ export const messageAPI = {
 export const feeAPI = {
   getStructures: () => api.get('/fees/structures'),
   createStructure: (data) => api.post('/fees/structures', data),
+  setupTerm: (data) => api.post('/fees/structures/bulk', data),
   deleteStructure: (id) => api.delete(`/fees/structures/${id}`),
   getOverview: (params) => api.get('/fees/overview', { params }),
   getPayments: (params) => api.get('/fees/payments', { params }),
@@ -208,6 +303,8 @@ export const importAPI = {
 
 export const analyticsAPI = {
   dashboard: (params) => api.get('/analytics/dashboard', { params }),
+  feePeriods: () => api.get('/analytics/fee-periods'),
+  summary: (params) => api.get('/analytics/summary', { params }),
   classPerformance: (params) => api.get('/analytics/class-performance', { params }),
   audit: () => api.get('/analytics/audit'),
 }
@@ -237,13 +334,13 @@ export const timetableAPI = {
   generate: (data) => api.post('/timetable/generate', data),
   getGenerationJob: (jobId) => api.get(`/timetable/jobs/${jobId}`),
   getVersions: (params) => api.get('/timetable/versions', { params }),
-  getVersion: (versionId) => api.get(`/timetable/versions/${versionId}`),
+  getVersion: (versionId, params) => api.get(`/timetable/versions/${versionId}`, { params }),
   publishVersion: (versionId) => api.put(`/timetable/versions/${versionId}/publish`),
   unpublishVersion: (versionId) => api.put(`/timetable/versions/${versionId}/unpublish`),
   archiveVersion: (versionId) => api.put(`/timetable/versions/${versionId}/archive`),
   updateEntry: (versionId, entryId, data) => api.put(`/timetable/versions/${versionId}/entries/${entryId}`, data),
   compareVersions: (params) => api.get('/timetable/versions/compare', { params }),
-  exportVersion: (versionId) => api.get(`/timetable/versions/${versionId}/export.csv`, { responseType: 'blob' }),
+  exportVersion: (versionId, params) => api.get(`/timetable/versions/${versionId}/export.csv`, { params, responseType: 'blob' }),
   getTemplates: () => api.get('/timetable/templates'),
   createTemplate: (data) => api.post('/timetable/templates', data),
   applyTemplate: (templateId, settingsId) => api.post(`/timetable/templates/${templateId}/apply`, { settingsId }),
@@ -288,6 +385,7 @@ export const tpadAPI = {
 export const examAPI = {
   getSessions: () => api.get('/exams/sessions'),
   createSession: (data) => api.post('/exams/sessions', data),
+  deleteSession: (id) => api.delete(`/exams/sessions/${id}`),
   recordResult: (data) => api.post('/exams/results', data),
   getAnalysis: (sessionId) => api.get(`/exams/sessions/${sessionId}/analysis`),
 }
@@ -302,6 +400,15 @@ export const schoolAPI = {
   getAll: () => api.get('/schools'),
   create: (data) => api.post('/schools', data),
   getNotifications: () => api.get('/schools/notifications'),
+}
+
+export const billingAPI = {
+  getSubscription: () => api.get('/billing/subscription'),
+  getTerms: () => api.get('/billing/terms'),
+  getPayments: () => api.get('/billing/payments'),
+  initiateMpesa: (data) => api.post('/billing/mpesa', data),
+  getPaymentStatus: (checkoutRequestId) =>
+    api.get(`/billing/payments/status/${encodeURIComponent(checkoutRequestId)}`),
 }
 
 export default api
