@@ -78,7 +78,14 @@ export const lockTerm = async (req, res) => {
   }
 };
 
-export const checkTermLocked = async (termName) => {
-  const term = await prisma.term.findFirst({ where: { name: termName, isLocked: true } });
+export const checkTermLocked = async (termName, schoolId) => {
+  if (!termName || !schoolId) throw new Error("termName and schoolId are required");
+  const term = await prisma.term.findFirst({
+    where: {
+      name: termName,
+      isLocked: true,
+      academicYear: { schoolId },
+    },
+  });
   return !!term;
 };
