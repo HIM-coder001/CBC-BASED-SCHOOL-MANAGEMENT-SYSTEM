@@ -52,6 +52,25 @@ export const createSession = async (req, res) => {
   }
 };
 
+export const deleteSession = async (req, res) => {
+  try {
+    const sessionId = Number(req.params.id);
+    const session = await prisma.examSession.findFirst({
+      where: { id: sessionId, schoolId: req.user.schoolId },
+    });
+    if (!session) return error(res, "Exam session not found", 404);
+
+    await prisma.$transaction(async (tx) => {
+      await tx.examResult.deleteMany({ where: { examSessionId: sessionId } });
+      await tx.examSubject.deleteMany({ where: { examSessionId: sessionId } });
+      await tx.examSession.delete({ where: { id: sessionId } });
+    });
+    return success(res, null, "Exam session deleted");
+  } catch (err) {
+    return error(res, err.message);
+  }
+};
+
 export const recordResult = async (req, res) => {
   try {
     const { studentId, examSubjectId, examSessionId, score } = req.body;
