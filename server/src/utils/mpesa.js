@@ -2,10 +2,10 @@ import axios from "axios";
 
 const CONSUMER_KEY    = process.env.MPESA_CONSUMER_KEY;
 const CONSUMER_SECRET = process.env.MPESA_CONSUMER_SECRET;
-const SHORTCODE       = process.env.MPESA_SHORTCODE    || "174379";
+const ENV             = process.env.MPESA_ENV          || "sandbox";
+const SHORTCODE       = process.env.MPESA_SHORTCODE || (ENV === "sandbox" ? "174379" : "");
 const PASSKEY         = process.env.MPESA_PASSKEY;
 const CALLBACK_URL    = process.env.MPESA_CALLBACK_URL;
-const ENV             = process.env.MPESA_ENV          || "sandbox";
 
 const BASE_URL = ENV === "sandbox"
   ? "https://sandbox.safaricom.co.ke"
@@ -30,8 +30,20 @@ const getTimestampAndPassword = () => {
   return { timestamp, password };
 };
 
+export const isMpesaConfigured = () => Boolean(
+  CONSUMER_KEY &&
+  CONSUMER_SECRET &&
+  PASSKEY &&
+  SHORTCODE &&
+  CALLBACK_URL &&
+  !CONSUMER_KEY.includes("your_")
+);
+
 // Initiate STK Push — sends payment prompt to parent's phone
 export const initiateSTKPush = async ({ phone, amount, accountRef, description }) => {
+  if (!CONSUMER_KEY || !CONSUMER_SECRET || !PASSKEY || !SHORTCODE || !CALLBACK_URL) {
+    throw Object.assign(new Error("M-Pesa is not fully configured"), { status: 503 });
+  }
   const token = await getAccessToken();
   const { timestamp, password } = getTimestampAndPassword();
 
