@@ -1,38 +1,62 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
+import { isKjseaLevelCode, filterLearningAreasByGrade, orderLearningAreas } from "../utils/kjsea.js";
+import { writeAssessmentMatrix } from "../utils/assessmentMatrix.js";
 
-const VALID_SCORES = ["EE", "ME", "AE", "BE"];
 const VALID_TYPES = ["FORMATIVE", "SUMMATIVE", "PRACTICAL", "PROJECT"];
+const SCORE_ERROR = "Invalid score value. Must be a KJSEA performance level (EE1–BE2)";
+const ASSESSMENT_INCLUDE = { student: true, learningArea: true };
+
+const normalizeGrade = (grade) => String(grade ?? "").trim().toLowerCase().replace(/^grade\s*/, "");
+
+const areaMatchesGrade = (learningArea, student) => {
+  const areaGrade = normalizeGrade(learningArea?.grade);
+  const classGrade = normalizeGrade(student?.class?.grade);
+  return !areaGrade || !classGrade || areaGrade === classGrade;
+};
 
 export const createAssessment = async (req, res) => {
   try {
-    const { studentId, subStrandId, score, term, assessmentType } = req.body;
-    if (!studentId || !subStrandId || !score || !term) {
-      return error(res, "studentId, subStrandId, score, and term are required", 400);
+    const { studentId, learningAreaId, score, term, assessmentType } = req.body;
+    if (!studentId || !learningAreaId || !score || !term) {
+      return error(res, "studentId, learningAreaId, score, and term are required", 400);
     }
-    if (!VALID_SCORES.includes(score)) {
-      return error(res, "Invalid score value. Must be one of: EE, ME, AE, BE", 400);
+    if (!isKjseaLevelCode(score)) {
+      return error(res, SCORE_ERROR, 400);
     }
     if (assessmentType && !VALID_TYPES.includes(assessmentType)) {
-      return error(res, `Invalid assessmentType. Must be one of: ${VALID_TYPES.join(", ")}` , 400);
+      return error(res, `Invalid assessmentType. Must be one of: ${VALID_TYPES.join(", ")}`, 400);
     }
-    const student = await prisma.student.findUnique({ where: { id: Number(studentId) } });
+    const student = await prisma.student.findUnique({
+      where: { id: Number(studentId) },
+      include: { class: { select: { grade: true } } },
+    });
     if (!student || student.schoolId !== req.user.schoolId) {
       return error(res, "Student not found", 404);
+    }
+    const learningArea = await prisma.learningArea.findUnique({
+      where: { id: Number(learningAreaId) },
+      select: { id: true, grade: true },
+    });
+    if (!learningArea) return error(res, "Learning area not found", 404);
+    if (!areaMatchesGrade(learningArea, student)) {
+      return error(res, "Learning area is not assigned to the student's grade", 400);
     }
     const assessment = await prisma.assessment.create({
       data: {
         studentId: Number(studentId),
-        subStrandId: Number(subStrandId),
+        learningAreaId: Number(learningAreaId),
         score,
-        term,
+        term: String(term),
         assessmentType: assessmentType || undefined,
       },
-      include: { student: true, subStrand: { include: { strand: { include: { learningArea: true } } } } },
+      include: ASSESSMENT_INCLUDE,
     });
     return success(res, assessment, "Assessment created successfully");
   } catch (err) {
-    if (err.code === "P2002") return error(res, "Assessment already exists for this student and sub-strand", 400);
+    if (err.code === "P2002") {
+      return error(res, "Assessment already exists for this student, learning area, and term", 400);
+    }
     return error(res, err.message);
   }
 };
@@ -40,19 +64,31 @@ export const createAssessment = async (req, res) => {
 export const getAssessments = async (req, res) => {
   try {
     const { term, year, classId, studentId } = req.query;
-    const { skip, take, page, limit } = req.pagination;
+    const { skip, take } = req.pagination;
     const schoolId = req.user.schoolId;
 
     // Always scope via the student's school
     const where = { student: { schoolId } };
-    if (term)      where.term      = term;
-    if (studentId) where.studentId = Number(studentId);
-    if (classId)   where.student   = { ...where.student, classId: Number(classId) };
+    if (term) where.term = term;
+    if (req.user.role === "STUDENT") {
+      const ownStudent = await prisma.student.findUnique({
+        where: { userId: Number(req.user.id) },
+        select: { id: true, schoolId: true },
+      });
+      if (!ownStudent || ownStudent.schoolId !== schoolId) {
+        return success(res, { assessments: [], total: 0 }, "Assessments fetched successfully");
+      }
+      where.studentId = ownStudent.id;
+    } else if (studentId) {
+      where.studentId = Number(studentId);
+    }
+    if (classId) where.student = { ...where.student, classId: Number(classId) };
     const [assessments, total] = await Promise.all([
       prisma.assessment.findMany({
         where,
-        include: { student: true, subStrand: { include: { strand: { include: { learningArea: true } } } } },
-        skip, take,
+        include: ASSESSMENT_INCLUDE,
+        skip,
+        take,
         orderBy: { createdAt: "desc" },
       }),
       prisma.assessment.count({ where }),
@@ -67,11 +103,11 @@ export const updateAssessment = async (req, res) => {
   try {
     const { id } = req.params;
     const { score, assessmentType } = req.body;
-    if (score && !VALID_SCORES.includes(score)) {
-      return error(res, "Invalid score value. Must be one of: EE, ME, AE, BE", 400);
+    if (score && !isKjseaLevelCode(score)) {
+      return error(res, SCORE_ERROR, 400);
     }
     if (assessmentType && !VALID_TYPES.includes(assessmentType)) {
-      return error(res, `Invalid assessmentType. Must be one of: ${VALID_TYPES.join(", ")}` , 400);
+      return error(res, `Invalid assessmentType. Must be one of: ${VALID_TYPES.join(", ")}`, 400);
     }
     const existing = await prisma.assessment.findUnique({
       where: { id: Number(id) },
@@ -82,12 +118,18 @@ export const updateAssessment = async (req, res) => {
     }
     const assessment = await prisma.assessment.update({
       where: { id: Number(id) },
-      data: req.body,
-      include: { student: true, subStrand: { include: { strand: { include: { learningArea: true } } } } },
+      data: {
+        ...(score !== undefined && { score }),
+        ...(assessmentType !== undefined && { assessmentType }),
+      },
+      include: ASSESSMENT_INCLUDE,
     });
     return success(res, assessment, "Assessment updated successfully");
   } catch (err) {
     if (err.code === "P2025") return error(res, "Record not found", 404);
+    if (err.code === "P2002") {
+      return error(res, "Assessment already exists for this student, learning area, and term", 400);
+    }
     return error(res, err.message);
   }
 };
@@ -110,46 +152,218 @@ export const deleteAssessment = async (req, res) => {
   }
 };
 
-// BULK CREATE — one sub-strand, one term, many students
+// BULK CREATE / UPDATE — one learning area, one term, many students
 export const bulkCreateAssessments = async (req, res) => {
   try {
-    const { subStrandId, term, assessmentType, entries } = req.body;
+    const { learningAreaId, term, assessmentType, entries } = req.body;
     // entries: [{ studentId, score }]
 
-    if (!subStrandId || !term || !Array.isArray(entries) || entries.length === 0) {
-      return error(res, "subStrandId, term, and entries[] are required", 400);
+    if (!learningAreaId || !term || !Array.isArray(entries) || entries.length === 0) {
+      return error(res, "learningAreaId, term, and entries[] are required", 400);
     }
     if (assessmentType && !VALID_TYPES.includes(assessmentType)) {
-      return error(res, `Invalid assessmentType. Must be one of: ${VALID_TYPES.join(", ")}` , 400);
+      return error(res, `Invalid assessmentType. Must be one of: ${VALID_TYPES.join(", ")}`, 400);
     }
 
-    const invalid = entries.find(e => !VALID_SCORES.includes(e.score));
+    const learningArea = await prisma.learningArea.findUnique({
+      where: { id: Number(learningAreaId) },
+      select: { id: true, grade: true },
+    });
+    if (!learningArea) return error(res, "Learning area not found", 404);
+
+    const invalid = entries.find((e) => !isKjseaLevelCode(e.score));
     if (invalid) {
-      return error(res, `Invalid score "${invalid.score}". Must be one of: EE, ME, AE, BE`, 400);
+      return error(res, `Invalid score "${invalid.score}". ${SCORE_ERROR}`, 400);
     }
+    const uniqueEntries = [...new Map(entries.map((e) => [Number(e.studentId), e])).values()];
+    const uniqueStudentIds = [...new Set(uniqueEntries.map((entry) => Number(entry.studentId)))];
     const students = await prisma.student.findMany({
       where: {
         schoolId: req.user.schoolId,
-        id: { in: entries.map((entry) => Number(entry.studentId)) },
+        id: { in: uniqueStudentIds },
       },
-      select: { id: true },
+      select: { id: true, class: { select: { grade: true } } },
     });
-    if (students.length !== entries.length) {
+    if (students.length !== uniqueStudentIds.length) {
       return error(res, "One or more students are not in this school", 404);
     }
+    if (students.some((student) => !areaMatchesGrade(learningArea, student))) {
+      return error(res, "One or more students are not in the grade for this learning area", 400);
+    }
 
-    // Use createMany with skipDuplicates — existing records are left untouched
-    const data = entries.map(e => ({
-      studentId: Number(e.studentId),
-      subStrandId: Number(subStrandId),
-      score: e.score,
-      term: String(term),
-      assessmentType: assessmentType || undefined,
-    }));
+    const existing = await prisma.assessment.findMany({
+      where: {
+        learningAreaId: Number(learningAreaId),
+        term: String(term),
+        studentId: { in: uniqueStudentIds },
+      },
+      select: { studentId: true },
+    });
+    const existingIds = new Set(existing.map((row) => row.studentId));
 
-    const result = await prisma.assessment.createMany({ data, skipDuplicates: true });
+    await prisma.$transaction(
+      uniqueEntries.map((entry) =>
+        prisma.assessment.upsert({
+          where: {
+            studentId_learningAreaId_term: {
+              studentId: Number(entry.studentId),
+              learningAreaId: Number(learningAreaId),
+              term: String(term),
+            },
+          },
+          update: {
+            score: entry.score,
+            ...(assessmentType !== undefined && { assessmentType }),
+          },
+          create: {
+            studentId: Number(entry.studentId),
+            learningAreaId: Number(learningAreaId),
+            score: entry.score,
+            term: String(term),
+            assessmentType: assessmentType || undefined,
+          },
+        })
+      )
+    );
 
-    return success(res, { created: result.count, total: entries.length }, "Bulk assessments saved successfully");
+    const updated = uniqueEntries.filter((entry) => existingIds.has(Number(entry.studentId))).length;
+    return success(
+      res,
+      { created: uniqueEntries.length - updated, updated, total: uniqueEntries.length },
+      "Bulk assessments saved successfully"
+    );
+  } catch (err) {
+    return error(res, err.message);
+  }
+};
+
+// MARKBOOK — class roster + grade learning areas + existing scores for a term
+export const getAssessmentMarkbook = async (req, res) => {
+  try {
+    const query = req.validated?.query ?? req.query;
+    const classId = Number(query.classId);
+    const term = String(query.term ?? "").trim();
+    const schoolId = req.user.schoolId;
+
+    const klass = await prisma.class.findFirst({
+      where: { id: classId, schoolId },
+      select: { id: true, name: true, grade: true, stream: true },
+    });
+    if (!klass) return error(res, "Class not found", 404);
+
+    const [students, catalog] = await Promise.all([
+      prisma.student.findMany({
+        where: { schoolId, classId },
+        select: { id: true, fullName: true, admissionNo: true },
+        orderBy: [{ fullName: "asc" }, { id: "asc" }],
+      }),
+      prisma.learningArea.findMany({ select: { id: true, name: true, grade: true } }),
+    ]);
+
+    const learningAreas = orderLearningAreas(filterLearningAreasByGrade(catalog, klass.grade));
+    const studentIds = students.map((student) => student.id);
+    const areaIds = learningAreas.map((area) => area.id);
+    const assessments = studentIds.length && areaIds.length
+      ? await prisma.assessment.findMany({
+          where: {
+            term,
+            studentId: { in: studentIds },
+            learningAreaId: { in: areaIds },
+          },
+          select: { studentId: true, learningAreaId: true, score: true },
+        })
+      : [];
+
+    return success(
+      res,
+      { class: klass, learningAreas, students, assessments },
+      "Markbook fetched successfully"
+    );
+  } catch (err) {
+    return error(res, err.message);
+  }
+};
+
+// SAVE MATRIX — many learners × many learning areas for one term
+export const saveAssessmentMatrix = async (req, res) => {
+  try {
+    const { term, assessmentType, entries } = req.body;
+    if (!term || !Array.isArray(entries) || entries.length === 0) {
+      return error(res, "term and entries[] are required", 400);
+    }
+    if (assessmentType && !VALID_TYPES.includes(assessmentType)) {
+      return error(res, `Invalid assessmentType. Must be one of: ${VALID_TYPES.join(", ")}`, 400);
+    }
+
+    const uniqueMap = new Map();
+    for (const entry of entries) {
+      if (!isKjseaLevelCode(entry?.score)) {
+        return error(res, `Invalid score "${entry?.score}". ${SCORE_ERROR}`, 400);
+      }
+      const studentId = Number(entry.studentId);
+      const learningAreaId = Number(entry.learningAreaId);
+      if (!Number.isInteger(studentId) || studentId <= 0 || !Number.isInteger(learningAreaId) || learningAreaId <= 0) {
+        return error(res, "Each entry must include a valid studentId and learningAreaId", 400);
+      }
+      uniqueMap.set(`${studentId}:${learningAreaId}`, {
+        studentId,
+        learningAreaId,
+        score: entry.score,
+      });
+    }
+
+    const uniqueEntries = [...uniqueMap.values()];
+    const studentIds = [...new Set(uniqueEntries.map((entry) => entry.studentId))];
+    const areaIds = [...new Set(uniqueEntries.map((entry) => entry.learningAreaId))];
+
+    const [students, areas] = await Promise.all([
+      prisma.student.findMany({
+        where: { schoolId: req.user.schoolId, id: { in: studentIds } },
+        select: { id: true, class: { select: { grade: true } } },
+      }),
+      prisma.learningArea.findMany({
+        where: { id: { in: areaIds } },
+        select: { id: true, grade: true },
+      }),
+    ]);
+    if (students.length !== studentIds.length) {
+      return error(res, "One or more students are not in this school", 404);
+    }
+    if (areas.length !== areaIds.length) {
+      return error(res, "One or more learning areas were not found", 404);
+    }
+
+    const studentsById = new Map(students.map((student) => [student.id, student]));
+    const areasById = new Map(areas.map((area) => [area.id, area]));
+    const mismatched = uniqueEntries.find(
+      (entry) => !areaMatchesGrade(areasById.get(entry.learningAreaId), studentsById.get(entry.studentId))
+    );
+    if (mismatched) {
+      return error(res, "One or more entries do not match the student's grade learning areas", 400);
+    }
+
+    const existing = await prisma.assessment.findMany({
+      where: {
+        term: String(term),
+        studentId: { in: studentIds },
+        learningAreaId: { in: areaIds },
+      },
+      select: { studentId: true, learningAreaId: true },
+    });
+    const existingKeys = new Set(
+      existing.map((row) => `${row.studentId}:${row.learningAreaId}`)
+    );
+
+    await writeAssessmentMatrix({ entries: uniqueEntries, term: String(term), assessmentType });
+
+    const updated = uniqueEntries.filter((entry) =>
+      existingKeys.has(`${entry.studentId}:${entry.learningAreaId}`)
+    ).length;
+    return success(
+      res,
+      { created: uniqueEntries.length - updated, updated, total: uniqueEntries.length },
+      "Assessment matrix saved successfully"
+    );
   } catch (err) {
     return error(res, err.message);
   }

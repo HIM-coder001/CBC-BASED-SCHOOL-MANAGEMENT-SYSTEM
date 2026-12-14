@@ -48,6 +48,16 @@ export const getByCompetency = async (req, res) => {
     if (!competency || competency.student?.schoolId !== req.user.schoolId) {
       return error(res, "Competency not found", 404);
     }
+    if (req.user.role === "STUDENT") {
+      const own = await prisma.student.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!own || own.id !== competency.studentId) return error(res, "Competency not found", 404);
+    }
+    if (req.user.role === "PARENT") {
+      const parent = await prisma.parent.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!parent || competency.student?.parentId !== parent.id) {
+        return error(res, "Competency not found", 404);
+      }
+    }
     const list = await prisma.skillAssessment.findMany({
       where: { competencyId: Number(req.params.competencyId) },
       orderBy: { createdAt: "desc" },

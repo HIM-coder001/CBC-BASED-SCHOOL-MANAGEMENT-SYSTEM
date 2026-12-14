@@ -11,6 +11,11 @@ export const createCompetency = async (req, res) => {
     if (!student || student.schoolId !== req.user.schoolId) {
       return error(res, "Student not found", 404);
     }
+    const learningArea = await prisma.learningArea.findUnique({
+      where: { id: Number(learningAreaId) },
+      select: { id: true },
+    });
+    if (!learningArea) return error(res, "Learning area not found", 404);
 
     const competency = await prisma.competency.create({
       data: {
@@ -50,6 +55,13 @@ export const getStudentCompetencies = async (req, res) => {
     if (!student || student.schoolId !== req.user.schoolId) {
       return error(res, "Student not found", 404);
     }
+    if (req.user.role === "STUDENT" && student.userId !== Number(req.user.id)) {
+      return error(res, "Student not found", 404);
+    }
+    if (req.user.role === "PARENT") {
+      const parent = await prisma.parent.findUnique({ where: { userId: Number(req.user.id) } });
+      if (!parent || student.parentId !== parent.id) return error(res, "Student not found", 404);
+    }
 
     let whereClause = { studentId: Number(studentId) };
 
@@ -86,7 +98,7 @@ export const getStudentCompetencies = async (req, res) => {
 export const updateCompetency = async (req, res) => {
   try {
     const { id } = req.params;
-    const { level, evidence, name, description } = req.body;
+    const { code, name, description, grade, learningAreaId, level, evidence } = req.body;
     const existing = await prisma.competency.findUnique({
       where: { id: Number(id) },
       include: { student: true },
@@ -94,14 +106,24 @@ export const updateCompetency = async (req, res) => {
     if (!existing || existing.student?.schoolId !== req.user.schoolId) {
       return error(res, "Competency not found", 404);
     }
+    if (learningAreaId !== undefined) {
+      const learningArea = await prisma.learningArea.findUnique({
+        where: { id: Number(learningAreaId) },
+        select: { id: true },
+      });
+      if (!learningArea) return error(res, "Learning area not found", 404);
+    }
 
     const updated = await prisma.competency.update({
       where: { id: Number(id) },
       data: {
-        ...(level && { level }),
-        ...(evidence && { evidence }),
-        ...(name && { name }),
-        ...(description && { description }),
+        ...(code !== undefined && { code }),
+        ...(name !== undefined && { name }),
+        ...(description !== undefined && { description }),
+        ...(grade !== undefined && { grade }),
+        ...(learningAreaId !== undefined && { learningAreaId: Number(learningAreaId) }),
+        ...(level !== undefined && { level }),
+        ...(evidence !== undefined && { evidence: evidence || null }),
       },
       include: {
         learningArea: true,
@@ -112,6 +134,9 @@ export const updateCompetency = async (req, res) => {
 
     return success(res, updated, "Competency updated successfully");
   } catch (err) {
+    if (err.code === "P2002") {
+      return error(res, "Competency already exists for this student", 400);
+    }
     return error(res, err.message);
   }
 };
@@ -182,6 +207,11 @@ export const getCompetencyReport = async (req, res) => {
         id: comp.id,
         code: comp.code,
         name: comp.name,
+        description: comp.description,
+        grade: comp.grade,
+        learningAreaId: comp.learningAreaId,
+        learningArea: comp.learningArea,
+        studentId: comp.studentId,
         level: comp.level,
         evidence: comp.evidence,
         skillCount: comp.skillAssessments.length,

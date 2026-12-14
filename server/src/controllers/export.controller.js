@@ -1,6 +1,7 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
 import { generateReportPDF } from "../utils/pdf/reportCard.pdf.js";
+import { buildKjseaSummary, filterLearningAreasByGrade } from "../utils/kjsea.js";
 import {
   exportGradesToJSON,
   exportGradesToCSV,
@@ -16,9 +17,10 @@ const getAllowedStudentFilter = async (req) => {
       include: { students: true },
     });
     if (!parent) return null;
+    const studentIds = parent.students.map((student) => student.id);
     return {
-      studentIds: parent.students.map((student) => student.id),
-      where: { student: { schoolId: req.user.schoolId } },
+      studentIds,
+      where: { student: { schoolId: req.user.schoolId }, studentId: { in: studentIds } },
     };
   }
   return {
@@ -48,15 +50,7 @@ export const exportGradesToJSONController = async (req, res) => {
       where: whereClause,
       include: {
         student: true,
-        subStrand: {
-          include: {
-            strand: {
-              include: {
-                learningArea: true,
-              },
-            },
-          },
-        },
+        learningArea: true,
       },
     });
 
@@ -99,15 +93,7 @@ export const exportGradesToCSVController = async (req, res) => {
       where: whereClause,
       include: {
         student: true,
-        subStrand: {
-          include: {
-            strand: {
-              include: {
-                learningArea: true,
-              },
-            },
-          },
-        },
+        learningArea: true,
       },
     });
 
@@ -150,15 +136,7 @@ export const exportGradesToExcelController = async (req, res) => {
       where: whereClause,
       include: {
         student: true,
-        subStrand: {
-          include: {
-            strand: {
-              include: {
-                learningArea: true,
-              },
-            },
-          },
-        },
+        learningArea: true,
       },
     });
 
@@ -200,6 +178,11 @@ export const exportReportCardToPDFController = async (req, res) => {
     if (reportCard.student?.schoolId !== req.user.schoolId) {
       return error(res, "Report card not found", 404);
     }
+    if (req.user.role === "STUDENT") {
+      if (reportCard.student?.userId !== Number(req.user.id)) {
+        return error(res, "Report card not found", 404);
+      }
+    }
     if (req.user.role === "PARENT") {
       const parent = await prisma.parent.findUnique({
         where: { userId: Number(req.user.id) },
@@ -210,55 +193,21 @@ export const exportReportCardToPDFController = async (req, res) => {
       }
     }
 
-    // Fetch all assessments for this student + term, grouped by learning area
-    const assessments = await prisma.assessment.findMany({
-      where: {
-        studentId: reportCard.studentId,
-        term: reportCard.term,
-      },
-      include: {
-        subStrand: {
-          include: {
-            strand: {
-              include: { learningArea: true },
-            },
-          },
+    // Fetch all assessments for this student + term, grouped into KJSEA learning areas
+    const [assessments, learningAreaCatalog] = await Promise.all([
+      prisma.assessment.findMany({
+        where: {
+          studentId: reportCard.studentId,
+          term: reportCard.term,
         },
-      },
+        include: { learningArea: true },
+      }),
+      prisma.learningArea.findMany({ select: { id: true, name: true, grade: true } }),
+    ]);
+
+    const kjsea = buildKjseaSummary(assessments, {
+      learningAreas: filterLearningAreasByGrade(learningAreaCatalog, reportCard.student?.class?.grade),
     });
-
-    // Group by learning area — pick the most frequent score per area
-    const areaMap = {};
-    assessments.forEach(a => {
-      const la = a.subStrand?.strand?.learningArea;
-      if (!la) return;
-      if (!areaMap[la.id]) {
-        areaMap[la.id] = { name: la.name, scores: [] };
-      }
-      areaMap[la.id].scores.push(a.score);
-    });
-
-    const scoreRank = { EE: 4, ME: 3, AE: 2, BE: 1 };
-    const gradeFromAvg = (avg) => avg >= 3.5 ? "A" : avg >= 2.5 ? "B" : avg >= 1.5 ? "C" : "D";
-
-    const learningAreas = Object.values(areaMap).map(area => {
-      // Dominant score = highest average
-      const avg = area.scores.reduce((s, sc) => s + (scoreRank[sc] ?? 1), 0) / area.scores.length;
-      // Most frequent score
-      const freq = {};
-      area.scores.forEach(sc => { freq[sc] = (freq[sc] ?? 0) + 1; });
-      const dominant = Object.entries(freq).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "ME";
-      return {
-        name: area.name,
-        score: dominant,
-        grade: gradeFromAvg(avg),
-      };
-    });
-
-    // Compute average across all assessments
-    const totalAvg = assessments.length > 0
-      ? assessments.reduce((s, a) => s + (scoreRank[a.score] ?? 1), 0) / assessments.length
-      : 0;
 
     const pdfData = {
       student:         reportCard.student,
@@ -271,8 +220,7 @@ export const exportReportCardToPDFController = async (req, res) => {
       learnerProfileSummary: reportCard.learnerProfileSummary,
       teacherRemark:   reportCard.teacherRemark,
       principalRemark: reportCard.principalRemark,
-      average:         totalAvg,
-      learningAreas,
+      kjsea,
       // School settings for header
       schoolSettings: await prisma.schoolSettings.findFirst({ where: { schoolId: req.user.schoolId } })
         ?? { schoolName: "SchoolHub CBC Academy" },
@@ -320,7 +268,7 @@ export const exportCompetencyReportController = async (req, res) => {
     const allowed = await getAllowedStudentFilter(req);
     if (!allowed) return error(res, "Parent record not found", 404);
 
-    let whereClause = { student: { schoolId: req.user.schoolId } };
+    let whereClause = { ...allowed.where };
     if (studentId) {
       const id = Number(studentId);
       if (allowed.studentIds && !allowed.studentIds.includes(id)) {

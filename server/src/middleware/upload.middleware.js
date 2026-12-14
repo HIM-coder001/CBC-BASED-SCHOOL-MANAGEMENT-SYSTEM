@@ -2,10 +2,11 @@ import multer from "multer";
 import path from "path";
 import { existsSync, mkdirSync } from "fs";
 import crypto from "crypto";
+import { fileURLToPath } from "url";
 
 const invalidFileType = () => Object.assign(new Error("File type not allowed."), { status: 400 });
 
-const uploadDir = "uploads";
+const uploadDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../uploads");
 if (!existsSync(uploadDir)) mkdirSync(uploadDir, { recursive: true });
 
 const storage = multer.diskStorage({
@@ -43,6 +44,20 @@ export const uploadExcel = multer({
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (/\.xlsx$/i.test(file.originalname)) {
+      cb(null, true);
+    } else {
+      cb(invalidFileType());
+    }
+  },
+});
+
+export const uploadMarks = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const isXlsx = /\.xlsx$/i.test(file.originalname);
+    const isCsv = /\.csv$/i.test(file.originalname);
+    if (isXlsx || isCsv) {
       cb(null, true);
     } else {
       cb(invalidFileType());

@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
+import { pointsForScore } from "./kjsea.js";
 
 // Export grades to JSON
 export const exportGradesToJSON = (grades) => {
@@ -16,28 +17,32 @@ export const exportGradesToCSV = (grades) => {
     "Student Name",
     "Admission No",
     "Learning Area",
-    "Strand",
-    "SubStrand",
-    "Score",
+    "KJSEA Level",
+    "Points",
     "Term",
     "Date",
   ];
 
-  let csv = headers.join(",") + "\n";
+  const safeCell = (value) => {
+    let cell = String(value ?? "");
+    if (/^[=+\-@\t\r]/.test(cell)) cell = `'${cell}`;
+    return `"${cell.replace(/"/g, '""')}"`;
+  };
+
+  let csv = headers.map(safeCell).join(",") + "\n";
 
   grades.forEach((grade) => {
     const row = [
       grade.student?.fullName || "",
       grade.student?.admissionNo || "",
-      grade.subStrand?.strand?.learningArea?.name || "",
-      grade.subStrand?.strand?.name || "",
-      grade.subStrand?.name || "",
+      grade.learningArea?.name || grade.subStrand?.strand?.learningArea?.name || "",
       grade.score || "",
+      pointsForScore(grade.score) ?? "",
       grade.term || "",
       new Date(grade.createdAt).toLocaleDateString() || "",
     ];
 
-    csv += row.map((cell) => `"${cell}"`).join(",") + "\n";
+    csv += row.map(safeCell).join(",") + "\n";
   });
 
   return csv;
@@ -52,10 +57,9 @@ export const exportGradesToExcel = async (grades) => {
   worksheet.columns = [
     { header: "Student Name", key: "studentName", width: 20 },
     { header: "Admission No", key: "admissionNo", width: 15 },
-    { header: "Learning Area", key: "learningArea", width: 20 },
-    { header: "Strand", key: "strand", width: 20 },
-    { header: "SubStrand", key: "subStrand", width: 20 },
-    { header: "Score", key: "score", width: 10 },
+    { header: "Learning Area", key: "learningArea", width: 24 },
+    { header: "KJSEA Level", key: "score", width: 12 },
+    { header: "Points", key: "points", width: 10 },
     { header: "Term", key: "term", width: 10 },
     { header: "Date", key: "date", width: 15 },
   ];
@@ -73,10 +77,9 @@ export const exportGradesToExcel = async (grades) => {
     worksheet.addRow({
       studentName: grade.student?.fullName || "",
       admissionNo: grade.student?.admissionNo || "",
-      learningArea: grade.subStrand?.strand?.learningArea?.name || "",
-      strand: grade.subStrand?.strand?.name || "",
-      subStrand: grade.subStrand?.name || "",
+      learningArea: grade.learningArea?.name || grade.subStrand?.strand?.learningArea?.name || "",
       score: grade.score || "",
+      points: pointsForScore(grade.score) ?? "",
       term: grade.term || "",
       date: new Date(grade.createdAt).toLocaleDateString() || "",
     });
@@ -103,15 +106,22 @@ export const exportReportCardToPDF = (reportCard, student) => {
     });
 
     // Header
+    const schoolName = reportCard?.schoolSettings?.schoolName || student?.school?.name || "Student Progress Report";
+    const schoolAddress = [reportCard?.schoolSettings?.address, reportCard?.schoolSettings?.county]
+      .filter(Boolean)
+      .join(", ");
+
     doc
       .fontSize(16)
       .font("Helvetica-Bold")
-      .text("ELDORET UNION JUNIOR SCHOOL", { align: "center" });
+      .text(schoolName, { align: "center" });
 
-    doc
-      .fontSize(10)
-      .font("Helvetica")
-      .text("P.O BOX 469 - 30100, ELDORET", { align: "center" });
+    if (schoolAddress) {
+      doc
+        .fontSize(10)
+        .font("Helvetica")
+        .text(schoolAddress, { align: "center" });
+    }
 
     doc.moveDown(1);
 

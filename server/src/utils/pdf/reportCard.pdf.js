@@ -1,21 +1,27 @@
 import PDFDocument from "pdfkit";
-
-const SCORE_PCT  = { EE: 90, ME: 75, AE: 60, BE: 45 };
-const SCORE_RANK = { EE: 4,  ME: 3,  AE: 2,  BE: 1  };
+import { KJSEA_LEVELS } from "../kjsea.js";
 
 const C = {
-  navy: "#1e3a5f", indigo: "#3730a3", blue: "#2563eb",
-  lightBg: "#f8fafc", border: "#e2e8f0", text: "#1e293b", muted: "#64748b", white: "#ffffff",
-  ee: "#15803d", eeBg: "#dcfce7",
-  me: "#1d4ed8", meBg: "#dbeafe",
-  ae: "#a16207", aeBg: "#fef9c3",
-  be: "#b91c1c", beBg: "#fee2e2",
+  navy: "#0f2f4f",
+  indigo: "#3730a3",
+  blue: "#2563eb",
+  lightBg: "#f8fafc",
+  border: "#dbe3ec",
+  text: "#1e293b",
+  muted: "#64748b",
+  white: "#ffffff",
 };
 
-const scoreColor = sc => ({ EE: C.ee, ME: C.me, AE: C.ae, BE: C.be }[sc] ?? C.muted);
-const scoreBg    = sc => ({ EE: C.eeBg, ME: C.meBg, AE: C.aeBg, BE: C.beBg }[sc] ?? "#f1f5f9");
+const BAND = {
+  EE: { fg: "#15803d", bg: "#dcfce7", soft: "#f0fdf4" },
+  ME: { fg: "#1d4ed8", bg: "#dbeafe", soft: "#eff6ff" },
+  AE: { fg: "#a16207", bg: "#fef3c7", soft: "#fffbeb" },
+  BE: { fg: "#b91c1c", bg: "#fee2e2", soft: "#fef2f2" },
+};
 
-const fillRect   = (doc, x, y, w, h, color) => doc.save().rect(x, y, w, h).fill(color).restore();
+const LEVEL_BY_CODE = Object.fromEntries(KJSEA_LEVELS.map((level) => [level.code, level]));
+
+const fillRect = (doc, x, y, w, h, color) => doc.save().rect(x, y, w, h).fill(color).restore();
 const strokeRect = (doc, x, y, w, h, color = C.border, lw = 0.5) =>
   doc.save().lineWidth(lw).rect(x, y, w, h).stroke(color).restore();
 const hLine = (doc, x, y, w, color = C.border, lw = 0.5) =>
@@ -28,6 +34,13 @@ function text(doc, str, x, y, opts = {}) {
     .restore();
 }
 
+function measureHeight(doc, str, width, fontSize = 8, font = "Helvetica") {
+  return doc.font(font).fontSize(fontSize).heightOfString(String(str ?? ""), { width });
+}
+
+const bandStyle = (band) => BAND[band] ?? { fg: C.muted, bg: "#f1f5f9", soft: C.lightBg };
+const levelOf = (subject) => subject?.level ?? LEVEL_BY_CODE[subject?.code] ?? null;
+
 export const generateReportPDF = (data, res) => {
   const doc = new PDFDocument({ margin: 0, size: "A4" });
   res.setHeader("Content-Type", "application/pdf");
@@ -38,229 +51,384 @@ export const generateReportPDF = (data, res) => {
   const PW = 595.28, PH = 841.89, ML = 40, CW = PW - 80;
   let y = 0;
 
-  // Header
-  fillRect(doc, 0, 0, PW, 80, C.navy);
-  fillRect(doc, 0, 60, PW, 20, C.indigo);
-
-  const school     = data.schoolSettings ?? {};
+  const school = data.schoolSettings ?? {};
   const schoolName = school.schoolName ?? "SchoolHub CBC Academy";
-  const schoolSub  = [school.address, school.county].filter(Boolean).join("  ·  ")
-    || "Competency Based Curriculum — Student Progress Report Card";
+  const schoolSub = [school.address, school.county].filter(Boolean).join("  ·  ")
+    || "Competency Based Curriculum — KJSEA Aligned Progress Report";
+
+  fillRect(doc, 0, 0, PW, 78, C.navy);
+  fillRect(doc, 0, 74, PW, 4, C.blue);
 
   if (school.logoUrl) {
-    try { doc.image(school.logoUrl, ML, 14, { width: 50, height: 50 }); } catch {}
+    try { doc.image(school.logoUrl, ML, 14, { width: 46, height: 46 }); } catch {}
   }
 
-  text(doc, schoolName, ML, 16, { font: "Helvetica-Bold", size: 18, color: C.white, width: CW, align: "center" });
-  text(doc, schoolSub,  ML, 38, { size: 8.5, color: "#93c5fd", width: CW, align: "center" });
+  text(doc, schoolName, ML, 13, { font: "Helvetica-Bold", size: 17, color: C.white, width: CW, align: "center" });
+  text(doc, schoolSub, ML, 34, { size: 8, color: "#bfdbfe", width: CW, align: "center" });
 
-  const pillW = 110, pillH = 18, pillX = (PW - pillW) / 2, pillY = 56;
-  doc.save().roundedRect(pillX, pillY, pillW, pillH, 9).fill(C.blue).restore();
+  const pillW = 152, pillH = 17, pillX = (PW - pillW) / 2, pillY = 52;
+  doc.save().roundedRect(pillX, pillY, pillW, pillH, 8.5).fill(C.blue).restore();
   text(doc, `Term ${data.term}  ·  ${data.year}`, pillX, pillY + 4,
-    { font: "Helvetica-Bold", size: 8, color: C.white, width: pillW, align: "center" });
+    { font: "Helvetica-Bold", size: 7.5, color: C.white, width: pillW, align: "center" });
 
-  y = 88;
+  // Student information
+  const infoY = 88, infoH = 56;
+  fillRect(doc, ML, infoY, CW, infoH, "#eff6ff");
+  strokeRect(doc, ML, infoY, CW, infoH, "#bfdbfe", 1);
 
-  // Student info
-  const infoH = 60;
-  fillRect(doc, ML, y, CW, infoH, "#eff6ff");
-  strokeRect(doc, ML, y, CW, infoH, "#bfdbfe", 1);
-
-  const row1 = [["Student Name", data.student?.fullName], ["Admission No.", data.student?.admissionNo], ["Class / Grade", data.student?.class?.name], ["Stream", data.student?.class?.stream]];
-  const row2 = [["Academic Year", data.year], ["Term", `Term ${data.term}`], ["Class Teacher", data.classTeacher], ["Gender", data.student?.gender]];
+  const row1 = [
+    ["Student Name", data.student?.fullName],
+    ["Admission No.", data.student?.admissionNo],
+    ["Class / Grade", data.student?.class?.name],
+    ["Stream", data.student?.class?.stream],
+  ];
+  const row2 = [
+    ["Academic Year", data.year],
+    ["Term", `Term ${data.term}`],
+    ["Class Teacher", data.classTeacher],
+    ["Gender", data.student?.gender],
+  ];
   const colW = CW / 4;
-
   row1.forEach(([label, val], i) => {
     const fx = ML + i * colW + 8;
-    text(doc, label, fx, y + 8,  { size: 7, color: C.muted });
-    text(doc, val ?? "—", fx, y + 20, { font: "Helvetica-Bold", size: 9.5, color: C.text, width: colW - 12 });
+    text(doc, label, fx, infoY + 6, { size: 6.8, color: C.muted });
+    text(doc, val ?? "—", fx, infoY + 16, { font: "Helvetica-Bold", size: 9.2, color: C.text, width: colW - 12 });
   });
   row2.forEach(([label, val], i) => {
     const fx = ML + i * colW + 8;
-    text(doc, label, fx, y + 36, { size: 7, color: C.muted });
-    text(doc, val ?? "—", fx, y + 47, { font: "Helvetica-Bold", size: 9, color: C.text, width: colW - 12 });
+    text(doc, label, fx, infoY + 30, { size: 6.8, color: C.muted });
+    text(doc, val ?? "—", fx, infoY + 40, { font: "Helvetica-Bold", size: 8.8, color: C.text, width: colW - 12 });
   });
 
-  y += infoH + 14;
+  const summary = data.kjsea ?? {
+    subjects: [],
+    assessedCount: 0,
+    totalSubjects: 9,
+    totalPoints: 0,
+    maxPoints: 72,
+    meanPoints: null,
+    meanLevel: null,
+  };
+  const subjects = summary.subjects ?? [];
+  const areaCount = summary.totalSubjects ?? subjects.length;
+  const maxPoints = summary.maxPoints ?? areaCount * 8;
+  const areaNoun = areaCount === 1 ? "learning area" : "learning areas";
 
   // Learning areas table
-  text(doc, "LEARNING AREAS PERFORMANCE", ML, y, { font: "Helvetica-Bold", size: 10, color: C.navy });
-  hLine(doc, ML, y + 13, CW, C.blue, 1.5);
+  y = 156;
+  text(doc, "LEARNING AREAS PERFORMANCE", ML, y, { font: "Helvetica-Bold", size: 9.5, color: C.navy });
+  text(doc, `${areaCount} ${areaNoun}  ·  maximum ${maxPoints} points`, ML, y + 1,
+    { size: 7, color: C.muted, width: CW, align: "right" });
+  hLine(doc, ML, y + 12, CW, C.blue, 1.4);
   y += 20;
 
-  const tCols = {
+  const cols = {
     subject: { x: ML,       w: 185 },
-    score:   { x: ML + 185, w: 55  },
-    pct:     { x: ML + 240, w: 55  },
-    level:   { x: ML + 295, w: 65  },
-    teacher: { x: ML + 360, w: CW - 360 },
+    level:   { x: ML + 185, w: 50  },
+    band:    { x: ML + 235, w: 150 },
+    range:   { x: ML + 385, w: 65  },
+    points:  { x: ML + 450, w: 65  },
   };
-  const rowH = 22;
+  const headerH = 20, rowH = 20, totalH = 22;
+  const tableTop = y;
 
-  fillRect(doc, ML, y, CW, rowH, C.navy);
-  [["Learning Area", tCols.subject, "left"], ["Score", tCols.score, "center"],
-   ["Percentage", tCols.pct, "center"], ["CBC Level", tCols.level, "center"],
-   ["Teacher", tCols.teacher, "left"]].forEach(([lbl, col, align]) => {
-    text(doc, lbl, col.x + 4, y + 7, { font: "Helvetica-Bold", size: 8, color: C.white, width: col.w - 8, align });
+  fillRect(doc, ML, y, CW, headerH, C.navy);
+  [
+    ["Learning Area", cols.subject, "left"],
+    ["Level", cols.level, "center"],
+    ["Performance Band", cols.band, "left"],
+    ["Score Range", cols.range, "center"],
+    ["Points (/8)", cols.points, "center"],
+  ].forEach(([label, col, align]) => {
+    text(doc, label, col.x + 5, y + 7, {
+      font: "Helvetica-Bold",
+      size: 7,
+      color: C.white,
+      width: col.w - 8,
+      align,
+    });
   });
-  y += rowH;
+  y += headerH;
 
-  const areas = data.learningAreas ?? [];
-  areas.forEach((area, idx) => {
+  subjects.forEach((subject, idx) => {
+    const lvl = levelOf(subject);
+    const style = bandStyle(lvl?.band);
+    const assessed = Boolean(subject.assessed && lvl);
     fillRect(doc, ML, y, CW, rowH, idx % 2 === 0 ? C.white : C.lightBg);
-    text(doc, area.name, tCols.subject.x + 6, y + 7, { size: 8.5, width: tCols.subject.w - 10 });
-    text(doc, area.score ?? "—", tCols.score.x, y + 7,
-      { font: "Helvetica-Bold", size: 9, color: scoreColor(area.score), width: tCols.score.w, align: "center" });
-    text(doc, `${SCORE_PCT[area.score] ?? 0}%`, tCols.pct.x, y + 7,
-      { font: "Helvetica-Bold", size: 9, width: tCols.pct.w, align: "center" });
+    text(doc, subject.name, cols.subject.x + 6, y + 6, {
+      font: assessed ? "Helvetica-Bold" : "Helvetica",
+      size: 8.2,
+      color: assessed ? C.text : C.muted,
+      width: cols.subject.w - 10,
+    });
 
-    const bw = 58, bh = 14, bx = tCols.level.x + (tCols.level.w - bw) / 2, by = y + (rowH - bh) / 2;
-    doc.save().roundedRect(bx, by, bw, bh, 7).fill(scoreBg(area.score)).restore();
-    const lvl = { EE: "Exceeds", ME: "Meets", AE: "Approaches", BE: "Below" }[area.score] ?? area.score;
-    text(doc, lvl, bx, by + 3, { font: "Helvetica-Bold", size: 7.5, color: scoreColor(area.score), width: bw, align: "center" });
-
-    text(doc, area.teacher ?? "—", tCols.teacher.x + 4, y + 7, { size: 8, color: C.muted, width: tCols.teacher.w - 8 });
+    if (assessed) {
+      const bw = 34, bh = 14, bx = cols.level.x + (cols.level.w - bw) / 2, by = y + (rowH - bh) / 2;
+      doc.save().roundedRect(bx, by, bw, bh, 6).fill(style.bg).restore();
+      text(doc, lvl.code, bx, by + 3, {
+        font: "Helvetica-Bold",
+        size: 7.4,
+        color: style.fg,
+        width: bw,
+        align: "center",
+      });
+      text(doc, lvl.bandLabel, cols.band.x + 5, y + 6, {
+        size: 7.6,
+        color: C.text,
+        width: cols.band.w - 8,
+      });
+      text(doc, `${lvl.min}–${lvl.max}%`, cols.range.x, y + 6, {
+        size: 7.6,
+        color: C.muted,
+        width: cols.range.w,
+        align: "center",
+      });
+      text(doc, `${subject.points}`, cols.points.x, y + 5, {
+        font: "Helvetica-Bold",
+        size: 9.5,
+        color: style.fg,
+        width: cols.points.w,
+        align: "center",
+      });
+    } else {
+      text(doc, "—", cols.level.x, y + 6, { size: 8, color: C.muted, width: cols.level.w, align: "center" });
+      text(doc, "Not assessed", cols.band.x + 5, y + 6, { size: 7.4, color: C.muted, width: cols.band.w - 8 });
+      text(doc, "—", cols.range.x, y + 6, { size: 8, color: C.muted, width: cols.range.w, align: "center" });
+      text(doc, "—", cols.points.x, y + 6, { size: 8, color: C.muted, width: cols.points.w, align: "center" });
+    }
     hLine(doc, ML, y + rowH, CW, C.border);
     y += rowH;
   });
 
-  strokeRect(doc, ML, y - areas.length * rowH - rowH, CW, (areas.length + 1) * rowH, C.border, 0.8);
-  y += 14;
+  fillRect(doc, ML, y, CW, totalH, "#eef2ff");
+  hLine(doc, ML, y, CW, C.blue, 0.8);
+  text(doc, "TOTAL POINTS (SCHOOL SUMMARY)", ML + 8, y + 7, {
+    font: "Helvetica-Bold",
+    size: 7.4,
+    color: C.navy,
+  });
+  text(doc, `Assessed ${summary.assessedCount} of ${areaCount}`, cols.band.x, y + 7, {
+    size: 7.2,
+    color: C.muted,
+    width: cols.band.w,
+    align: "center",
+  });
+  text(doc, `${summary.totalPoints} / ${maxPoints}`, cols.points.x, y + 6, {
+    font: "Helvetica-Bold",
+    size: 9.5,
+    color: C.blue,
+    width: cols.points.w,
+    align: "center",
+  });
+  y += totalH;
+  strokeRect(doc, ML, tableTop, CW, y - tableTop, C.border, 0.8);
 
-  // Summary + attendance
+  const note = `KNEC reports each learning area separately and does not combine them into an aggregate. The total out of ${maxPoints} is a school tracking summary.`;
+  const noteY = y + 5;
+  text(doc, note, ML, noteY, { size: 6.4, color: C.muted, width: CW, lineBreak: true });
+  y = noteY + measureHeight(doc, note, CW, 6.4) + 8;
+
+  // Performance summary + attendance
+  const cardH = 64;
   const sumW = (CW - 10) / 2;
-  fillRect(doc, ML, y, sumW, 70, C.lightBg);
-  strokeRect(doc, ML, y, sumW, 70, C.border);
-  text(doc, "PERFORMANCE SUMMARY", ML + 8, y + 8, { font: "Helvetica-Bold", size: 9, color: C.navy });
+  fillRect(doc, ML, y, sumW, cardH, C.lightBg);
+  strokeRect(doc, ML, y, sumW, cardH, C.border);
+  text(doc, "PERFORMANCE SUMMARY", ML + 8, y + 7, { font: "Helvetica-Bold", size: 8, color: C.navy });
 
-  const avg    = areas.length > 0 ? (areas.reduce((s, a) => s + (SCORE_RANK[a.score] ?? 1), 0) / areas.length).toFixed(2) : "0.00";
-  const avgPct = areas.length > 0 ? Math.round(areas.reduce((s, a) => s + (SCORE_PCT[a.score] ?? 0), 0) / areas.length) : 0;
-  const og     = data.overallGrade ?? "—";
+  const meanLevel = summary.meanLevel;
+  const stats = [
+    {
+      value: `${summary.totalPoints}/${maxPoints}`,
+      label: "TOTAL POINTS",
+      color: C.blue,
+    },
+    {
+      value: summary.meanPoints != null ? Number(summary.meanPoints).toFixed(2) : "—",
+      label: "MEAN POINTS (/8)",
+      color: C.indigo,
+    },
+    {
+      value: meanLevel?.code ?? "—",
+      label: "MEAN LEVEL",
+      color: bandStyle(meanLevel?.band).fg,
+    },
+  ];
+  stats.forEach((stat, i) => {
+    const sx = ML + i * (sumW / 3) + 2;
+    text(doc, stat.value, sx, y + 22, {
+      font: "Helvetica-Bold",
+      size: 13,
+      color: stat.color,
+      width: sumW / 3 - 4,
+      align: "center",
+    });
+    text(doc, stat.label, sx, y + 43, {
+      size: 6.2,
+      color: C.muted,
+      width: sumW / 3 - 4,
+      align: "center",
+    });
+  });
 
-  text(doc, "Average Score:", ML + 8, y + 24, { size: 8.5, color: C.muted });
-  text(doc, `${avgPct}%  (${avg}/4.00)`, ML + 90, y + 24, { font: "Helvetica-Bold", size: 9 });
-  text(doc, "Overall Grade:", ML + 8, y + 38, { size: 8.5, color: C.muted });
-  text(doc, og, ML + 90, y + 38, { font: "Helvetica-Bold", size: 14, color: { A: C.ee, B: C.me, C: C.ae, D: C.be }[og] ?? C.muted });
-  text(doc, "Remark:", ML + 8, y + 54, { size: 8.5, color: C.muted });
-  text(doc, data.remark ?? "—", ML + 90, y + 54, { size: 8.5, width: sumW - 95 });
+  const att = data.attendance ?? {};
+  const attX = ML + sumW + 10;
+  fillRect(doc, attX, y, sumW, cardH, C.lightBg);
+  strokeRect(doc, attX, y, sumW, cardH, C.border);
+  text(doc, "ATTENDANCE", attX + 8, y + 7, { font: "Helvetica-Bold", size: 8, color: C.navy });
 
-  const att = data.attendance ?? {}, attX = ML + sumW + 10;
-  fillRect(doc, attX, y, sumW, 70, C.lightBg);
-  strokeRect(doc, attX, y, sumW, 70, C.border);
-  text(doc, "ATTENDANCE", attX + 8, y + 8, { font: "Helvetica-Bold", size: 9, color: C.navy });
-
-  [["Days Present", att.present, C.ee], ["Days Absent", att.absent, C.be], ["Total Days", att.total, C.blue]].forEach(([label, val, color], i) => {
-    const ax = attX + i * (sumW / 3) + 4;
-    text(doc, String(val ?? "—"), ax, y + 26, { font: "Helvetica-Bold", size: 18, color, width: sumW / 3 - 8, align: "center" });
-    text(doc, label, ax, y + 48, { size: 7, color: C.muted, width: sumW / 3 - 8, align: "center" });
+  [
+    ["Present", att.present, "#15803d"],
+    ["Absent", att.absent, "#b91c1c"],
+    ["Total Days", att.total, C.blue],
+  ].forEach(([label, val, color], i) => {
+    const ax = attX + i * (sumW / 3) + 2;
+    text(doc, String(val ?? "—"), ax, y + 20, {
+      font: "Helvetica-Bold",
+      size: 14,
+      color,
+      width: sumW / 3 - 4,
+      align: "center",
+    });
+    text(doc, label, ax, y + 37, { size: 6.2, color: C.muted, width: sumW / 3 - 4, align: "center" });
   });
 
   if (att.total && att.present !== undefined) {
     const attPct = Math.round((att.present / att.total) * 100);
-    text(doc, `Attendance Rate: ${attPct}%`, attX + 8, y + 58,
-      { font: "Helvetica-Bold", size: 8, color: attPct >= 75 ? C.ee : C.ae, width: sumW - 16, align: "center" });
+    text(doc, `Attendance Rate: ${attPct}%`, attX + 8, y + 51, {
+      font: "Helvetica-Bold",
+      size: 7.2,
+      color: attPct >= 75 ? "#15803d" : "#a16207",
+      width: sumW - 16,
+      align: "center",
+    });
   }
 
-  y += 84;
+  y += cardH + 10;
+
+  if (data.remark) {
+    text(doc, "SCHOOL REMARK", ML, y, { font: "Helvetica-Bold", size: 7.6, color: C.navy });
+    const remarkY = y + 11;
+    text(doc, data.remark, ML, remarkY, { size: 7.8, width: CW, lineBreak: true });
+    y = remarkY + measureHeight(doc, data.remark, CW, 7.8) + 9;
+  }
 
   if (data.learnerProfileSummary) {
-    text(doc, "LEARNER PROFILE SUMMARY", ML, y, { font: "Helvetica-Bold", size: 9, color: C.navy });
-    hLine(doc, ML, y + 12, CW, C.border);
-    y += 18;
-    text(doc, data.learnerProfileSummary, ML, y, { size: 8.5, width: CW });
-    y += 22;
+    text(doc, "LEARNER PROFILE SUMMARY", ML, y, { font: "Helvetica-Bold", size: 7.6, color: C.navy });
+    const profileY = y + 11;
+    text(doc, data.learnerProfileSummary, ML, profileY, { size: 7.6, width: CW, lineBreak: true });
+    y = profileY + measureHeight(doc, data.learnerProfileSummary, CW, 7.6) + 9;
   }
 
   if (data.strengths || data.nextSteps) {
     const cardW = (CW - 12) / 2;
-    const cardH = 62;
-
+    const textW = cardW - 16;
+    const bodyH = Math.max(
+      data.strengths ? measureHeight(doc, data.strengths, textW, 7.2) : 0,
+      data.nextSteps ? measureHeight(doc, data.nextSteps, textW, 7.2) : 0
+    );
+    const boxH = Math.max(40, 18 + bodyH + 7);
     if (data.strengths) {
-      fillRect(doc, ML, y, cardW, cardH, "#eff6ff");
-      strokeRect(doc, ML, y, cardW, cardH, "#bfdbfe");
-      text(doc, "STRENGTHS", ML + 8, y + 8, { font: "Helvetica-Bold", size: 8, color: C.navy });
-      text(doc, data.strengths, ML + 8, y + 24, { size: 8, width: cardW - 16, lineBreak: true });
+      fillRect(doc, ML, y, cardW, boxH, "#eff6ff");
+      strokeRect(doc, ML, y, cardW, boxH, "#bfdbfe");
+      text(doc, "STRENGTHS", ML + 8, y + 6, { font: "Helvetica-Bold", size: 7.4, color: C.navy });
+      text(doc, data.strengths, ML + 8, y + 17, { size: 7.2, width: textW, lineBreak: true });
     }
-
     if (data.nextSteps) {
       const rx = ML + cardW + 12;
-      fillRect(doc, rx, y, cardW, cardH, "#f7fee7");
-      strokeRect(doc, rx, y, cardW, cardH, "#d9f99d");
-      text(doc, "NEXT STEPS", rx + 8, y + 8, { font: "Helvetica-Bold", size: 8, color: "#166534" });
-      text(doc, data.nextSteps, rx + 8, y + 24, { size: 8, width: cardW - 16, lineBreak: true });
+      fillRect(doc, rx, y, cardW, boxH, "#f7fee7");
+      strokeRect(doc, rx, y, cardW, boxH, "#d9f99d");
+      text(doc, "NEXT STEPS", rx + 8, y + 6, { font: "Helvetica-Bold", size: 7.4, color: "#166534" });
+      text(doc, data.nextSteps, rx + 8, y + 17, { size: 7.2, width: textW, lineBreak: true });
     }
-
-    y += cardH + 14;
+    y += boxH + 9;
   }
 
-  // Core competencies
   if (data.competencies?.length) {
-    text(doc, "CORE COMPETENCIES", ML, y, { font: "Helvetica-Bold", size: 9, color: C.navy });
-    hLine(doc, ML, y + 12, CW, C.border);
-    y += 18;
+    text(doc, "CORE COMPETENCIES", ML, y, { font: "Helvetica-Bold", size: 7.6, color: C.navy });
+    y += 11;
     let cx = ML, cy = y;
-    data.competencies.forEach(comp => {
-      const cw = doc.widthOfString(comp, { fontSize: 7.5 }) + 16;
-      if (cx + cw > ML + CW) { cx = ML; cy += 18; }
-      doc.save().roundedRect(cx, cy, cw, 14, 7).fill("#e0e7ff").restore();
-      text(doc, comp, cx + 8, cy + 3, { size: 7.5, color: "#3730a3" });
+    data.competencies.forEach((comp) => {
+      const cw = doc.font("Helvetica").fontSize(7).widthOfString(String(comp)) + 14;
+      if (cx + cw > ML + CW) { cx = ML; cy += 17; }
+      doc.save().roundedRect(cx, cy, cw, 13, 6.5).fill("#e0e7ff").restore();
+      text(doc, comp, cx + 7, cy + 3, { size: 7, color: "#3730a3" });
       cx += cw + 6;
     });
-    y = cy + 22;
+    y = cy + 18;
   }
 
-  // Remarks
   if (data.teacherRemark || data.principalRemark) {
     const remW = (CW - 10) / 2;
+    const textW = remW - 16;
+    const bodyH = Math.max(
+      data.teacherRemark ? measureHeight(doc, data.teacherRemark, textW, 7.2) : 0,
+      data.principalRemark ? measureHeight(doc, data.principalRemark, textW, 7.2) : 0
+    );
+    const remH = Math.max(40, 18 + bodyH + 7);
     if (data.teacherRemark) {
-      fillRect(doc, ML, y, remW, 60, "#eff6ff");
-      strokeRect(doc, ML, y, remW, 60, "#bfdbfe");
-      text(doc, "CLASS TEACHER'S REMARK", ML + 8, y + 8, { font: "Helvetica-Bold", size: 8, color: C.navy });
-      text(doc, data.teacherRemark, ML + 8, y + 22, { size: 8, width: remW - 16, lineBreak: true });
+      fillRect(doc, ML, y, remW, remH, "#eff6ff");
+      strokeRect(doc, ML, y, remW, remH, "#bfdbfe");
+      text(doc, "CLASS TEACHER'S REMARK", ML + 8, y + 6, { font: "Helvetica-Bold", size: 7.4, color: C.navy });
+      text(doc, data.teacherRemark, ML + 8, y + 17, { size: 7.2, width: textW, lineBreak: true });
     }
     if (data.principalRemark) {
       const rx = ML + remW + 10;
-      fillRect(doc, rx, y, remW, 60, "#f0fdf4");
-      strokeRect(doc, rx, y, remW, 60, "#bbf7d0");
-      text(doc, "PRINCIPAL'S REMARK", rx + 8, y + 8, { font: "Helvetica-Bold", size: 8, color: "#14532d" });
-      text(doc, data.principalRemark, rx + 8, y + 22, { size: 8, width: remW - 16, lineBreak: true });
+      fillRect(doc, rx, y, remW, remH, "#f0fdf4");
+      strokeRect(doc, rx, y, remW, remH, "#bbf7d0");
+      text(doc, "PRINCIPAL'S REMARK", rx + 8, y + 6, { font: "Helvetica-Bold", size: 7.4, color: "#14532d" });
+      text(doc, data.principalRemark, rx + 8, y + 17, { size: 7.2, width: textW, lineBreak: true });
     }
-    y += 70;
+    y += remH + 9;
   }
 
   // Signatures
   hLine(doc, ML, y, CW, C.border);
-  y += 14;
+  y += 10;
   const sigW = CW / 3;
-  [["Class Teacher", data.classTeacher], ["Headteacher / Principal", data.principal], ["Parent / Guardian", ""]].forEach(([label, name], i) => {
+  [
+    ["Class Teacher", data.classTeacher],
+    ["Headteacher / Principal", data.principal],
+    ["Parent / Guardian", ""],
+  ].forEach(([label, name], i) => {
     const sx = ML + i * sigW;
-    text(doc, label, sx, y, { size: 7.5, color: C.muted, width: sigW - 10 });
-    if (name) text(doc, name, sx, y + 10, { font: "Helvetica-Bold", size: 8.5, width: sigW - 10 });
-    hLine(doc, sx, y + 28, sigW - 20, C.border, 0.8);
-    text(doc, "Signature & Date", sx, y + 32, { size: 7, color: C.muted });
+    text(doc, label, sx, y, { size: 7, color: C.muted, width: sigW - 10 });
+    if (name) text(doc, name, sx, y + 9, { font: "Helvetica-Bold", size: 8, width: sigW - 10 });
+    hLine(doc, sx, y + 25, sigW - 20, C.border, 0.8);
+    text(doc, "Signature & Date", sx, y + 29, { size: 6.5, color: C.muted });
   });
-  y += 50;
+  y += 42;
 
-  // Score key
+  // KJSEA achievement scale
   hLine(doc, ML, y, CW, C.border);
-  y += 8;
-  text(doc, "CBC SCORE KEY:", ML, y, { size: 7.5, color: C.muted });
-  let kx = ML + 80;
-  [{ code: "EE", label: "Exceeds Expectations (90%+)", color: C.ee, bg: C.eeBg },
-   { code: "ME", label: "Meets Expectations (75–89%)",  color: C.me, bg: C.meBg },
-   { code: "AE", label: "Approaches Expectations (60–74%)", color: C.ae, bg: C.aeBg },
-   { code: "BE", label: "Below Expectations (<60%)",    color: C.be, bg: C.beBg }].forEach(k => {
-    const kw = doc.widthOfString(`${k.code} — ${k.label}`, { fontSize: 7 }) + 14;
-    doc.save().roundedRect(kx, y - 1, kw, 13, 6).fill(k.bg).restore();
-    text(doc, `${k.code} — ${k.label}`, kx + 7, y + 2, { font: "Helvetica-Bold", size: 7, color: k.color });
-    kx += kw + 6;
+  y += 7;
+  text(doc, "KJSEA ACHIEVEMENT SCALE", ML, y, { font: "Helvetica-Bold", size: 7.2, color: C.navy });
+  text(doc, "Points per learning area (maximum 8)", ML, y, {
+    size: 6.5,
+    color: C.muted,
+    width: CW,
+    align: "right",
   });
+  y += 10;
+  const keyColW = CW / 4;
+  KJSEA_LEVELS.forEach((lvl, i) => {
+    const col = i % 4;
+    const row = Math.floor(i / 4);
+    const kx = ML + col * keyColW;
+    const ky = y + row * 11;
+    const style = bandStyle(lvl.band);
+    text(doc, `${lvl.code}  ${lvl.min}–${lvl.max}%  =  ${lvl.points} pts`, kx, ky, {
+      font: "Helvetica-Bold",
+      size: 6.7,
+      color: style.fg,
+    });
+  });
+  y += 24;
 
   // Footer
-  fillRect(doc, 0, PH - 24, PW, 24, C.navy);
+  fillRect(doc, 0, PH - 22, PW, 22, C.navy);
   text(doc,
-    `Generated by ${school.schoolName ?? "SchoolHub"} CBC Management System  ·  ${new Date().toLocaleDateString("en-KE", { day: "numeric", month: "long", year: "numeric" })}`,
-    0, PH - 16, { size: 7.5, color: "#93c5fd", width: PW, align: "center" });
+    `Generated by ${schoolName} CBC Management System  ·  ${new Date().toLocaleDateString("en-KE", { day: "numeric", month: "long", year: "numeric" })}`,
+    0, PH - 15, { size: 7, color: "#bfdbfe", width: PW, align: "center" });
 
   doc.end();
 };

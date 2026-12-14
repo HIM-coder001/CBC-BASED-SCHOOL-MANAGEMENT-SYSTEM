@@ -1,5 +1,43 @@
 import prisma from "../../prisma/client.js";
 import { success, error as errorResponse } from "../utils/response.js";
+import { buildKjseaSummary, filterLearningAreasByGrade } from "../utils/kjsea.js";
+
+const ASSESSMENT_INCLUDE = { learningArea: true };
+const AREA_SELECT = { id: true, name: true, grade: true };
+
+const loadLearningAreaCatalog = () =>
+  prisma.learningArea.findMany({ select: AREA_SELECT });
+
+const buildGradeSummary = (assessments, grade, catalog = []) =>
+  buildKjseaSummary(assessments, {
+    learningAreas: filterLearningAreasByGrade(catalog, grade),
+  });
+
+const attachKjseaSummaries = async (reports) => {
+  const studentIds = [...new Set(reports.map((report) => report.studentId))];
+  if (studentIds.length === 0) return reports;
+  const [assessments, catalog] = await Promise.all([
+    prisma.assessment.findMany({
+      where: { studentId: { in: studentIds } },
+      include: ASSESSMENT_INCLUDE,
+    }),
+    loadLearningAreaCatalog(),
+  ]);
+  const grouped = new Map();
+  for (const assessment of assessments) {
+    const key = `${assessment.studentId}:${assessment.term}`;
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(assessment);
+  }
+  return reports.map((report) => ({
+    ...report,
+    kjsea: buildGradeSummary(
+      grouped.get(`${report.studentId}:${report.term}`) ?? [],
+      report.student?.class?.grade,
+      catalog
+    ),
+  }));
+};
 
 export const generateReportCard = async (req, res) => {
   try {
@@ -7,7 +45,10 @@ export const generateReportCard = async (req, res) => {
     if (!studentId || !term || !year) {
       return errorResponse(res, "studentId, term, and year are required", 400);
     }
-    const student = await prisma.student.findUnique({ where: { id: Number(studentId) } });
+    const student = await prisma.student.findUnique({
+      where: { id: Number(studentId) },
+      include: { class: { select: { grade: true } } },
+    });
     if (!student || student.schoolId !== req.user.schoolId) {
       return errorResponse(res, "Student not found", 404);
     }
@@ -24,20 +65,22 @@ export const generateReportCard = async (req, res) => {
       );
     }
 
-    const assessments = await prisma.assessment.findMany({
-      where: { studentId: Number(studentId), term: String(term) },
-    });
+    const [assessments, learnerProfiles, catalog] = await Promise.all([
+      prisma.assessment.findMany({
+        where: { studentId: Number(studentId), term: String(term) },
+        include: ASSESSMENT_INCLUDE,
+      }),
+      prisma.learnerProfile.findMany({
+        where: { studentId: Number(studentId), term: String(term), year: String(year) },
+      }),
+      loadLearningAreaCatalog(),
+    ]);
     if (assessments.length === 0) {
       return errorResponse(res, "No assessments found for this student and term", 400);
     }
 
-    const learnerProfiles = await prisma.learnerProfile.findMany({
-      where: { studentId: Number(studentId), term: String(term), year: String(year) },
-    });
-
-    const scoreMap = { EE: 4, ME: 3, AE: 2, BE: 1 };
-    const avg = assessments.reduce((sum, a) => sum + (scoreMap[a.score] ?? 1), 0) / assessments.length;
-    const grade = avg >= 3.5 ? "A" : avg >= 2.5 ? "B" : avg >= 1.5 ? "C" : "D";
+    const kjsea = buildGradeSummary(assessments, student.class?.grade, catalog);
+    const grade = kjsea.overallGrade;
     const remarkMap = {
       A: "Excellent performance. Keep demonstrating strong CBC competencies.",
       B: "Good performance. Continue strengthening identified learning areas.",
@@ -73,7 +116,23 @@ export const generateReportCard = async (req, res) => {
       include: { student: true },
     });
 
-    return success(res, report, "Report card generated");
+    return success(res, { ...report, kjsea }, "Report card generated");
+  } catch (err) {
+    return errorResponse(res, err.message);
+  }
+};
+
+export const deleteReportCard = async (req, res) => {
+  try {
+    const report = await prisma.reportCard.findUnique({
+      where: { id: Number(req.params.reportCardId) },
+      include: { student: { select: { schoolId: true } } },
+    });
+    if (!report || report.student?.schoolId !== req.user.schoolId) {
+      return errorResponse(res, "Report card not found", 404);
+    }
+    await prisma.reportCard.delete({ where: { id: report.id } });
+    return success(res, { id: report.id }, "Report card deleted");
   } catch (err) {
     return errorResponse(res, err.message);
   }
@@ -82,23 +141,39 @@ export const generateReportCard = async (req, res) => {
 export const getReportCards = async (req, res) => {
   try {
     const schoolId = req.user.schoolId;
+    const query = req.validated?.query ?? req.query;
+    const { grade, classId, term, year, search } = query;
+    const reportFilters = {
+      ...(term ? { term: String(term) } : {}),
+      ...(year ? { year: String(year) } : {}),
+    };
     let reports;
     if (req.user.role === "STUDENT") {
       const student = await prisma.student.findUnique({ where: { userId: req.user.id } });
       if (!student) return errorResponse(res, "Student record not found", 404);
       reports = await prisma.reportCard.findMany({
-        where: { studentId: student.id },
-        include: { student: true },
+        where: { ...reportFilters, studentId: student.id },
+        include: { student: { include: { class: true } } },
         orderBy: { createdAt: "desc" },
       });
     } else {
+      const studentWhere = { schoolId };
+      if (classId) studentWhere.classId = Number(classId);
+      if (grade) studentWhere.class = { is: { grade: String(grade) } };
+      if (search) {
+        studentWhere.OR = [
+          { fullName: { contains: String(search) } },
+          { admissionNo: { contains: String(search) } },
+        ];
+      }
       reports = await prisma.reportCard.findMany({
-        where: { student: { schoolId } },
-        include: { student: true },
+        where: { ...reportFilters, student: { is: studentWhere } },
+        include: { student: { include: { class: true } } },
         orderBy: { createdAt: "desc" },
       });
     }
-    return success(res, reports, "Report cards fetched");
+    const enrichedReports = await attachKjseaSummaries(reports);
+    return success(res, enrichedReports, "Report cards fetched");
   } catch (err) {
     return errorResponse(res, err.message);
   }
