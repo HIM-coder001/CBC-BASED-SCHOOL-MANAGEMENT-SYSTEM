@@ -1,5 +1,5 @@
 -- DropIndex
-DROP INDEX `Competency_code_key` ON `competency`;
+DROP INDEX `Competency_code_key` ON `Competency`;
 
 -- CreateTable
 CREATE TABLE `FeeStructure` (

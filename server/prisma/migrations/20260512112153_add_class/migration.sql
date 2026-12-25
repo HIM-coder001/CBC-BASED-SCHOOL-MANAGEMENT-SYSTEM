@@ -1,5 +1,5 @@
 -- AlterTable
-ALTER TABLE `student` ADD COLUMN `classId` INTEGER NULL;
+ALTER TABLE `Student` ADD COLUMN `classId` INTEGER NULL;
 
 -- CreateTable
 CREATE TABLE `Class` (
