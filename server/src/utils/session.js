@@ -45,7 +45,8 @@ const serializeCookie = (name, value, options = {}) => {
 const baseCookieOptions = () => ({
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
-  sameSite: "Lax",
+  // Cross-site SPA/API deployments (e.g. Vercel + Render) require SameSite=None.
+  sameSite: process.env.COOKIE_SAME_SITE || (process.env.NODE_ENV === "production" ? "None" : "Lax"),
   path: "/",
 });
 
