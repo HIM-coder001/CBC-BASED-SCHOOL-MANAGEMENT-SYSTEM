@@ -2,6 +2,7 @@ import test, { before, after, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import jwt from "jsonwebtoken";
+import { CBC_CURRICULUM } from "../src/data/cbcCurriculum.js";
 
 process.env.NODE_ENV = "test";
 process.env.JWT_SECRET = "integration-test-secret-0123456789abcdef";
@@ -1392,4 +1393,121 @@ test("learning area deletion is blocked when assessments exist", async () => {
   const res = await api("/api/v1/learning-areas/9", { user: admin, method: "DELETE" });
   assert.equal(res.status, 409);
   assert.equal(callsFor("learningArea", "delete").length, 0);
+});
+
+test("admins can create Senior School learning areas with validated pathways", async () => {
+  handlers.set("learningArea.findMany", () => []);
+  handlers.set("learningArea.create", (args) => ({ id: 20, ...args.data }));
+
+  const res = await api("/api/v1/learning-areas", {
+    user: admin,
+    method: "POST",
+    body: { name: "Biology", grade: "Grade 10", pathway: "stem" },
+  });
+  assert.equal(res.status, 200);
+  const createCall = callsFor("learningArea", "create")[0];
+  assert.equal(createCall.args.data.grade, "10");
+  assert.equal(createCall.args.data.level, "SENIOR_SCHOOL");
+  assert.equal(createCall.args.data.pathway, "STEM");
+});
+
+test("learning area pathways are restricted to Senior School and valid values", async () => {
+  const invalidPathway = await api("/api/v1/learning-areas", {
+    user: admin,
+    method: "POST",
+    body: { name: "Biology", grade: "10", pathway: "Business" },
+  });
+  assert.equal(invalidPathway.status, 400);
+
+  const nonSenior = await api("/api/v1/learning-areas", {
+    user: admin,
+    method: "POST",
+    body: { name: "Science", grade: "Grade 4", pathway: "STEM" },
+  });
+  assert.equal(nonSenior.status, 400);
+  assert.equal(callsFor("learningArea", "create").length, 0);
+});
+
+test("updating a Senior School learning area normalizes its pathway", async () => {
+  handlers.set("learningArea.findUnique", () => ({
+    id: 21,
+    name: "History",
+    grade: "10",
+    level: "SENIOR_SCHOOL",
+    pathway: "STEM",
+    strands: [],
+  }));
+  handlers.set("learningArea.findMany", () => []);
+  handlers.set("learningArea.update", (args) => ({ id: 21, ...args.data, strands: [] }));
+
+  const res = await api("/api/v1/learning-areas/21", {
+    user: admin,
+    method: "PUT",
+    body: { pathway: "Social Sciences" },
+  });
+  assert.equal(res.status, 200);
+  const updateCall = callsFor("learningArea", "update")[0];
+  assert.equal(updateCall.args.data.level, "SENIOR_SCHOOL");
+  assert.equal(updateCall.args.data.pathway, "SOCIAL_SCIENCES");
+});
+
+test("catalog sync endpoint is admin-only and idempotent for an existing catalog", async () => {
+  const teacher = { id: 5, role: "TEACHER", schoolId: 1, fullName: "Teacher", email: "t@a.test" };
+  const forbidden = await api("/api/v1/learning-areas/catalog/sync", { user: teacher, method: "POST" });
+  assert.equal(forbidden.status, 403);
+
+  let id = 1;
+  handlers.set("learningArea.findMany", () => CBC_CURRICULUM.map((area) => ({
+    id: id++,
+    name: area.name,
+    grade: area.grade,
+    level: area.level,
+    pathway: area.pathway,
+    strands: area.strands.map((strand) => ({
+      id: id++,
+      name: strand.name,
+      subStrands: strand.subStrands.map((name) => ({ id: id++, name })),
+    })),
+  })));
+  handlers.set("learningArea.count", () => CBC_CURRICULUM.length);
+
+  const res = await api("/api/v1/learning-areas/catalog/sync", { user: admin, method: "POST" });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.data.areasAdded, 0);
+  assert.equal(body.data.strandsAdded, 0);
+  assert.equal(body.data.subStrandsAdded, 0);
+  assert.equal(body.data.totalAreas, CBC_CURRICULUM.length);
+  assert.equal(body.message, "CBC catalog is already up to date");
+  assert.equal(callsFor("learningArea", "create").length, 0);
+  assert.equal(callsFor("learningArea", "update").length, 0);
+});
+
+test("class creation stores Senior School pathways and rejects invalid values", async () => {
+  handlers.set("class.create", (args) => ({ id: 7, ...args.data }));
+
+  const created = await api("/api/v1/classes", {
+    user: admin,
+    method: "POST",
+    body: { name: "Grade 10 North", grade: "Grade 10", stream: "North", pathway: "arts & sports science" },
+  });
+  assert.equal(created.status, 200);
+  const createCall = callsFor("class", "create")[0];
+  assert.equal(createCall.args.data.grade, "Grade 10");
+  assert.equal(createCall.args.data.pathway, "ARTS_SPORTS_SCIENCE");
+
+  const invalidSenior = await api("/api/v1/classes", {
+    user: admin,
+    method: "POST",
+    body: { name: "Grade 10 South", grade: "10", pathway: "Business" },
+  });
+  assert.equal(invalidSenior.status, 400);
+
+  const nonSenior = await api("/api/v1/classes", {
+    user: admin,
+    method: "POST",
+    body: { name: "Grade 5 East", grade: "Grade 5", pathway: "STEM" },
+  });
+  assert.equal(nonSenior.status, 400);
+  assert.equal(callsFor("class", "create").length, 1);
 });
