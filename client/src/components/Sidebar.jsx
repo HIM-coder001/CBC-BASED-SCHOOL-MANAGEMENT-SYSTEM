@@ -164,7 +164,7 @@ export default function Sidebar() {
     }
   }, [user?.role, locked])
 
-  const SidebarContent = ({ mobile = false }) => (
+  const renderSidebarContent = (mobile = false) => (
     <div className="flex flex-col h-full">
       {/* Logo */}
       <div className={`flex items-center gap-3 px-4 py-5 border-b border-white/10 ${collapsed && !mobile ? 'justify-center px-2' : ''}`}>
@@ -325,7 +325,7 @@ export default function Sidebar() {
           ${collapsed ? 'w-16' : 'w-60'}
         `}
       >
-        <SidebarContent />
+        {renderSidebarContent()}
         {/* Collapse toggle */}
         <button
           onClick={() => setCollapsed(!collapsed)}
@@ -368,7 +368,7 @@ export default function Sidebar() {
             <button onClick={() => setMobileOpen(false)} className="absolute top-4 right-4 text-slate-400 hover:text-white" aria-label="Close menu">
               <X className="w-5 h-5" />
             </button>
-            <SidebarContent mobile />
+            {renderSidebarContent(true)}
           </div>
         </div>
       )}
