@@ -246,6 +246,7 @@ export const assignmentAPI = {
 
 export const assessmentAPI = {
   getAll: (params) => api.get('/assessments', { params }),
+  getSummary: (params) => api.get('/assessments/summary', { params }),
   getMarkbook: (params) => api.get('/assessments/markbook', { params }),
   saveMatrix: (data) => api.post('/assessments/matrix', data),
   downloadTemplate: (params) => api.get('/assessments/import/template', { params, responseType: 'blob' }),

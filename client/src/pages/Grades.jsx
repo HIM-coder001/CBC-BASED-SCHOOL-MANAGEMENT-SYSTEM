@@ -1,8 +1,8 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { Fragment, useState, useEffect, useMemo, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import Layout from '../components/Layout'
 import { Card, Button, Select, Alert, EmptyState, SkeletonTable, PageHeader, Badge, Modal } from '../components/ui'
-import { assessmentAPI, exportAPI, classAPI, studentAPI, apiErrorMessage } from '../api'
+import { assessmentAPI, exportAPI, classAPI, apiErrorMessage } from '../api'
 import { useAuthStore } from '../store'
 import { notifySuccess } from '../utils/toast'
 import {
@@ -12,7 +12,7 @@ import {
   normalizePathway,
   pathwayLabel,
 } from '../utils/cbc'
-import { BarChart3, Download, Search, ClipboardEdit, ChevronDown, X, Upload } from 'lucide-react'
+import { BarChart3, Download, Search, ClipboardEdit, ChevronDown, ChevronRight, X, Upload } from 'lucide-react'
 
 // ── Searchable combobox ───────────────────────────────────────────────────
 function Combobox({ label, required, value, onChange, options = [], placeholder = 'Type to search…', disabled = false }) {
@@ -134,11 +134,8 @@ const normalizeScore = (score) => {
   const raw = String(score ?? '').trim().toUpperCase()
   return LEGACY_SCORE_MAP[raw] ?? raw
 }
-const SCORE_POINTS = {
-  ...Object.fromEntries(SCORE_LEVELS.map(lvl => [lvl.code, lvl.points])),
-  EE: 8, ME: 6, AE: 4, BE: 2,
-}
 const PAGE_SIZE = 50
+const RESULT_PAGE_SIZES = [25, 50, 100]
 
 const classOptionLabel = (cls) => {
   const name = String(cls?.name ?? '')
@@ -157,7 +154,13 @@ export default function Grades() {
   const canEnter = ['ADMIN', 'TEACHER'].includes(user?.role)
 
   // ── View state ────────────────────────────────────────────────────────────
-  const [grades, setGrades]   = useState([])
+  const [results, setResults]         = useState([])
+  const [resultTotal, setResultTotal] = useState(0)
+  const [resultTotalPages, setResultTotalPages] = useState(1)
+  const [resultPage, setResultPage]   = useState(1)
+  const [resultPageSize, setResultPageSize] = useState(RESULT_PAGE_SIZES[0])
+  const [resultRefreshKey, setResultRefreshKey] = useState(0)
+  const [expandedKey, setExpandedKey] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError]     = useState('')
   const [filters, setFilters] = useState({ term: '' })
@@ -195,36 +198,52 @@ export default function Grades() {
 
   // ── Load support data on mount ────────────────────────────────────────────
   useEffect(() => {
-    fetchGrades()
-    if (canEnter) {
-      const loadSupport = async () => {
-        try {
-          const classesRes = await classAPI.getAll()
-          setClasses(classesRes.data?.data ?? [])
-        } catch (err) {
-          setError(apiErrorMessage(err, 'Failed to load classes.'))
-        }
+    if (!canEnter) return
+    const loadSupport = async () => {
+      try {
+        const classesRes = await classAPI.getAll()
+        setClasses(classesRes.data?.data ?? [])
+      } catch (err) {
+        setError(apiErrorMessage(err, 'Failed to load classes.'))
       }
-      loadSupport()
     }
-  }, [user])
+    loadSupport()
+  }, [canEnter])
 
-  const fetchGrades = async (f = filters) => {
+  const fetchGrades = async ({
+    term = filters.term,
+    searchText = search,
+    page = resultPage,
+    limit = resultPageSize,
+  } = {}) => {
     try {
       setLoading(true)
       setError('')
-      const params = {}
-      if (f.term) params.term = f.term
-      // For STUDENT role, scope to their own studentId
-      if (user?.role === 'STUDENT') {
-        const { data: me } = await studentAPI.getMe()
-        if (me?.data?.id) params.studentId = me.data.id
-      }
-      const { data } = await assessmentAPI.getAll(params)
-      setGrades(data.data?.assessments ?? data.data ?? [])
+      const params = { page, limit }
+      if (term) params.term = term
+      if (searchText.trim()) params.search = searchText.trim()
+      const { data } = await assessmentAPI.getSummary(params)
+      const payload = data.data ?? {}
+      setResults(payload.groups ?? [])
+      setResultTotal(payload.total ?? 0)
+      setResultTotalPages(payload.totalPages ?? 1)
+      if (payload.totalPages && page > payload.totalPages) setResultPage(payload.totalPages)
     } catch (err) { setError(apiErrorMessage(err, 'Failed to load grades.')) }
     finally { setLoading(false) }
   }
+
+  useEffect(() => {
+    if (!user?.id) return
+    const timer = setTimeout(() => {
+      fetchGrades({
+        term: filters.term,
+        searchText: search,
+        page: resultPage,
+        limit: resultPageSize,
+      })
+    }, search ? 300 : 0)
+    return () => clearTimeout(timer)
+  }, [user?.id, filters.term, search, resultPage, resultPageSize, resultRefreshKey])
 
   const handleExport = async (format) => {
     try {
@@ -285,7 +304,7 @@ export default function Grades() {
       })
       const result = data.data ?? {}
       setImportResult(result)
-      fetchGrades()
+      setResultRefreshKey(key => key + 1)
       if ((result.total ?? 0) > 0) {
         notifySuccess(data.message || `Imported ${result.total} marks.`)
       }
@@ -424,7 +443,7 @@ export default function Grades() {
       })
       const result = data.data ?? {}
       setShowBulk(false)
-      fetchGrades()
+      setResultRefreshKey(key => key + 1)
       notifySuccess(
         `Saved ${result.total ?? changedEntries.length} result${(result.total ?? changedEntries.length) === 1 ? '' : 's'}` +
         (result.updated ? ` (${result.updated} updated)` : '') + '.'
@@ -436,15 +455,8 @@ export default function Grades() {
     }
   }
 
-  // ── Filtered view ─────────────────────────────────────────────────────────
-  const filtered = useMemo(() => {
-    if (!search.trim()) return grades
-    const q = search.toLowerCase()
-    return grades.filter(g =>
-      g.student?.fullName?.toLowerCase().includes(q) ||
-      g.student?.admissionNo?.toLowerCase().includes(q)
-    )
-  }, [grades, search])
+  const resultStart = resultTotal === 0 ? 0 : (resultPage - 1) * resultPageSize + 1
+  const resultEnd = Math.min(resultPage * resultPageSize, resultTotal)
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
@@ -480,14 +492,34 @@ export default function Grades() {
         {/* Filters */}
         <Card>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
-            <Select label="Term" value={filters.term} onChange={e => setFilters({...filters, term: e.target.value})}
-              options={[{value:'1',label:'Term 1'},{value:'2',label:'Term 2'},{value:'3',label:'Term 3'}]} />
+            <Select
+              label="Term"
+              value={filters.term}
+              onChange={e => {
+                setFilters({ ...filters, term: e.target.value })
+                setResultPage(1)
+                setExpandedKey('')
+              }}
+              options={[{value:'1',label:'Term 1'},{value:'2',label:'Term 2'},{value:'3',label:'Term 3'}]}
+            />
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-              <input type="text" placeholder="Search by student name…" value={search}
-                onChange={e => setSearch(e.target.value)} className="input-field pl-9 w-full" />
+              <input
+                type="text"
+                placeholder="Search by student name or admission no…"
+                value={search}
+                onChange={e => {
+                  setSearch(e.target.value)
+                  setResultPage(1)
+                  setExpandedKey('')
+                }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') fetchGrades({ page: 1 })
+                }}
+                className="input-field pl-9 w-full"
+              />
             </div>
-            <Button onClick={() => fetchGrades(filters)}>Apply</Button>
+            <Button onClick={() => fetchGrades({ page: 1 })} disabled={loading}>Apply</Button>
           </div>
         </Card>
 
@@ -501,34 +533,171 @@ export default function Grades() {
           ))}
         </div>
 
-        {/* Table */}
+        {/* Results grouped per learner */}
         <Card>
-          {loading ? <SkeletonTable rows={6} cols={5} /> : filtered.length === 0 ? (
+          {loading ? <SkeletonTable rows={8} cols={5} /> : results.length === 0 ? (
             <EmptyState icon={BarChart3} title="No assessments found"
               description={search ? 'No results match your search.' : canEnter ? 'Use "Enter Marks" to record KJSEA EE1–BE2 levels for each learning area.' : 'No assessments recorded yet.'}
-
               action={canEnter && !search && <Button onClick={openBulk}><ClipboardEdit className="w-4 h-4" />Enter Marks</Button>}
             />
           ) : (
             <>
-              {search && <p className="text-xs text-slate-400 mb-3">Showing {filtered.length} of {grades.length} records</p>}
               <div className="table-wrapper">
                 <table className="data-table">
                   <thead><tr>
-                    <th>Student</th><th>Learning Area</th><th>KJSEA Level</th><th>Points</th><th>Term</th>
+                    <th className="w-10"></th>
+                    <th>Student</th>
+                    <th>Class</th>
+                    <th>Learning Areas</th>
+                    <th>Mean Level</th>
+                    <th>Term</th>
                   </tr></thead>
                   <tbody>
-                    {filtered.map((g, i) => (
-                      <tr key={i}>
-                        <td className="font-medium text-slate-800">{g.student?.fullName ?? `#${g.studentId}`}</td>
-                        <td className="text-slate-500">{g.learningArea?.name ?? g.subStrand?.strand?.learningArea?.name ?? '—'}</td>
-                        <td><Badge variant={scoreBadge(g.score)}>{g.score}</Badge></td>
-                        <td className="text-slate-600 font-medium">{SCORE_POINTS[g.score] ?? '—'}{SCORE_POINTS[g.score] ? ' / 8' : ''}</td>
-                        <td><Badge variant="brand">Term {g.term}</Badge></td>
-                      </tr>
-                    ))}
+                    {results.map((group) => {
+                      const key = group.key ?? `${group.student?.id}:${group.term}`
+                      const expanded = expandedKey === key
+                      const kjsea = group.kjsea ?? {}
+                      const subjects = kjsea.subjects ?? []
+                      const assessedCount = kjsea.assessedCount ?? 0
+                      const totalPoints = kjsea.totalPoints ?? 0
+                      const maxPoints = kjsea.maxPoints ?? assessedCount * 8
+                      const cls = group.student?.class
+                      const classSub = [
+                        cls?.grade ? formatGrade(cls.grade) : '',
+                        cls?.pathway ? pathwayLabel(cls.pathway) : '',
+                      ].filter(Boolean).join(' · ')
+                      return (
+                        <Fragment key={key}>
+                          <tr className={expanded ? 'bg-surface-50' : undefined}>
+                            <td>
+                              <button
+                                type="button"
+                                onClick={() => setExpandedKey(expanded ? '' : key)}
+                                aria-expanded={expanded}
+                                aria-label={`${expanded ? 'Hide' : 'Show'} learning area results for ${group.student?.fullName ?? 'student'}`}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-surface-200 text-slate-500 hover:bg-white hover:text-brand-600 transition-colors"
+                              >
+                                <ChevronRight className={`w-4 h-4 transition-transform ${expanded ? 'rotate-90' : ''}`} />
+                              </button>
+                            </td>
+                            <td>
+                              <p className="font-medium text-slate-800">{group.student?.fullName ?? `#${group.student?.id}`}</p>
+                              <p className="text-xs text-slate-400">{group.student?.admissionNo ?? '—'}</p>
+                            </td>
+                            <td className="text-xs text-slate-500">
+                              {cls ? (
+                                <>
+                                  <p className="font-medium text-slate-700">{cls.name}</p>
+                                  {classSub && <p className="text-[11px] text-slate-400">{classSub}</p>}
+                                </>
+                              ) : '—'}
+                            </td>
+                            <td>
+                              <p className="font-medium text-slate-700">
+                                {assessedCount} area{assessedCount === 1 ? '' : 's'}
+                              </p>
+                              <p className="text-xs text-slate-400">{totalPoints} / {maxPoints} pts</p>
+                            </td>
+                            <td>
+                              {kjsea.meanLevel ? (
+                                <div className="flex items-center gap-2">
+                                  <Badge variant={scoreBadge(kjsea.meanLevel.code)}>{kjsea.meanLevel.code}</Badge>
+                                  <span className="text-xs text-slate-500">{Number(kjsea.meanPoints).toFixed(2)} / 8</span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                            <td><Badge variant="brand">Term {group.term}</Badge></td>
+                          </tr>
+                          {expanded && (
+                            <tr className="bg-surface-50">
+                              <td colSpan={6} style={{ padding: 0 }}>
+                                <div className="px-4 py-4 sm:px-6 border-l-4 border-brand-500">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                                      Learning area breakdown
+                                    </p>
+                                    <span className="text-xs text-slate-400">
+                                      {assessedCount} assessed · {totalPoints} of {maxPoints} points
+                                    </span>
+                                  </div>
+                                  {subjects.length === 0 ? (
+                                    <p className="text-xs text-slate-400">No learning areas recorded for this term.</p>
+                                  ) : (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+                                      {subjects.map(subject => (
+                                        <div
+                                          key={subject.key}
+                                          className="flex items-center justify-between gap-3 bg-white border border-surface-200 rounded-xl px-3 py-2"
+                                        >
+                                          <span className="text-xs font-medium text-slate-700 truncate" title={subject.name}>
+                                            {subject.name}
+                                          </span>
+                                          {subject.assessed ? (
+                                            <span className="flex items-center gap-1.5 shrink-0">
+                                              <Badge variant={scoreBadge(subject.level?.code)}>{subject.level?.code}</Badge>
+                                              <span className="text-[11px] text-slate-400 w-9 text-right">{subject.points} pts</span>
+                                            </span>
+                                          ) : (
+                                            <span className="text-xs text-slate-400 shrink-0">Not assessed</span>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      )
+                    })}
                   </tbody>
                 </table>
+              </div>
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-4 mt-2 border-t border-surface-200">
+                <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500">
+                  <span>
+                    Showing {resultStart}–{resultEnd} of {resultTotal} student result{resultTotal === 1 ? '' : 's'}
+                  </span>
+                  <select
+                    value={resultPageSize}
+                    onChange={e => {
+                      setResultPageSize(Number(e.target.value))
+                      setResultPage(1)
+                      setExpandedKey('')
+                    }}
+                    aria-label="Results per page"
+                    className="text-xs border border-surface-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  >
+                    {RESULT_PAGE_SIZES.map(size => (
+                      <option key={size} value={size}>{size} per page</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => { setResultPage(p => Math.max(1, Math.min(p, resultTotalPages) - 1)); setExpandedKey('') }}
+                    disabled={loading || resultPage <= 1}
+                  >
+                    Prev
+                  </Button>
+                  <span className="text-xs text-slate-500">
+                    Page {Math.min(resultPage, resultTotalPages)} of {resultTotalPages}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => { setResultPage(p => Math.min(resultTotalPages, Math.min(p, resultTotalPages) + 1)); setExpandedKey('') }}
+                    disabled={loading || resultPage >= resultTotalPages}
+                  >
+                    Next
+                  </Button>
+                </div>
               </div>
             </>
           )}
