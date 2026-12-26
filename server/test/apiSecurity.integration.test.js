@@ -1601,3 +1601,228 @@ test("assessment summaries force students to only see their own results", async 
   assert.equal(call.args.where.student.id, 12);
   assert.deepEqual(callsFor("assessment", "findMany")[0].args.where.student, { schoolId: 1, id: 12 });
 });
+
+test("bulk report card preview reports learner readiness within the school", async () => {
+  const teacherUser = { id: 50, role: "TEACHER", schoolId: 1, fullName: "T", email: "t@a.test" };
+  handlers.set("class.findFirst", () => ({
+    id: 3,
+    name: "Grade 7 North",
+    grade: "7",
+    stream: "North",
+    pathway: null,
+  }));
+  handlers.set("student.findMany", () => [
+    { id: 11, fullName: "Amina Wanjiku", admissionNo: "ADM-1" },
+    { id: 12, fullName: "Brian Otieno", admissionNo: "ADM-2" },
+    { id: 13, fullName: "Cynthia Mwangi", admissionNo: "ADM-3" },
+  ]);
+  handlers.set("learningArea.findMany", () => [
+    { id: 1, name: "English", grade: "7", pathway: null },
+    { id: 2, name: "Mathematics", grade: "7", pathway: null },
+  ]);
+  handlers.set("assessment.findMany", () => [
+    { studentId: 11, learningAreaId: 1 },
+    { studentId: 11, learningAreaId: 2 },
+    { studentId: 12, learningAreaId: 1 },
+  ]);
+  handlers.set("reportCard.findMany", () => [{ id: 90, studentId: 12 }]);
+
+  const res = await api("/api/v1/report-cards/bulk/preview?classId=3&term=1&year=2026", {
+    user: teacherUser,
+  });
+  assert.equal(res.status, 200);
+  const { data } = await res.json();
+  assert.equal(data.totalAreas, 2);
+  assert.deepEqual(data.summary, { total: 3, ready: 1, partial: 1, noMarks: 1, existing: 1 });
+  assert.deepEqual(
+    data.learners.map((learner) => [learner.id, learner.status, learner.assessedAreas, learner.hasReport]),
+    [
+      [11, "READY", 2, false],
+      [12, "PARTIAL", 1, true],
+      [13, "NO_MARKS", 0, false],
+    ]
+  );
+  assert.deepEqual(callsFor("class", "findFirst")[0].args.where, { id: 3, schoolId: 1 });
+  assert.deepEqual(callsFor("assessment", "findMany")[0].args.where, {
+    term: "1",
+    studentId: { in: [11, 12, 13] },
+  });
+  assert.deepEqual(callsFor("reportCard", "findMany")[0].args.where, {
+    term: "1",
+    year: "2026",
+    studentId: { in: [11, 12, 13] },
+  });
+});
+
+test("bulk report cards skip existing and unmarked learners by default", async () => {
+  const teacherUser = { id: 50, role: "TEACHER", schoolId: 1, fullName: "T", email: "t@a.test" };
+  handlers.set("class.findFirst", () => ({
+    id: 3,
+    name: "Grade 7 North",
+    grade: "7",
+    stream: "North",
+    pathway: null,
+  }));
+  handlers.set("student.findMany", () => [
+    { id: 11, fullName: "Amina Wanjiku", admissionNo: "ADM-1" },
+    { id: 12, fullName: "Brian Otieno", admissionNo: "ADM-2" },
+    { id: 13, fullName: "Cynthia Mwangi", admissionNo: "ADM-3" },
+  ]);
+  handlers.set("learningArea.findMany", () => [
+    { id: 1, name: "English", grade: "7", pathway: null },
+  ]);
+  handlers.set("assessment.findMany", () => [
+    { studentId: 11, score: "EE1", learningArea: { id: 1, name: "English" } },
+    { studentId: 13, score: "ME1", learningArea: { id: 1, name: "English" } },
+  ]);
+  handlers.set("learnerProfile.findMany", () => []);
+  handlers.set("reportCard.findMany", () => [{ id: 77, studentId: 13 }]);
+  handlers.set("reportCard.createMany", (args) => ({ count: args.data.length }));
+
+  const res = await api("/api/v1/report-cards/bulk", {
+    user: teacherUser,
+    method: "POST",
+    body: { classId: 3, term: "1", year: 2026 },
+  });
+  assert.equal(res.status, 200);
+  const { data } = await res.json();
+  assert.equal(data.created, 1);
+  assert.equal(data.refreshed, 0);
+  assert.equal(data.skippedExisting, 1);
+  assert.equal(data.skippedNoMarks, 1);
+  assert.deepEqual(data.failed, []);
+
+  const createCall = callsFor("reportCard", "createMany")[0];
+  assert.equal(createCall.args.skipDuplicates, true);
+  assert.equal(createCall.args.data.length, 1);
+  assert.equal(createCall.args.data[0].studentId, 11);
+  assert.equal(createCall.args.data[0].term, "1");
+  assert.equal(createCall.args.data[0].year, "2026");
+  assert.equal(createCall.args.data[0].overallGrade, "A");
+  assert.equal(callsFor("reportCard", "update").length, 0);
+});
+
+test("bulk report cards refresh auto fields while preserving manual remarks", async () => {
+  const teacherUser = { id: 50, role: "TEACHER", schoolId: 1, fullName: "T", email: "t@a.test" };
+  handlers.set("class.findFirst", () => ({
+    id: 3,
+    name: "Grade 7 North",
+    grade: "7",
+    stream: "North",
+    pathway: null,
+  }));
+  handlers.set("student.findMany", () => [
+    { id: 11, fullName: "Amina Wanjiku", admissionNo: "ADM-1" },
+    { id: 12, fullName: "Brian Otieno", admissionNo: "ADM-2" },
+  ]);
+  handlers.set("learningArea.findMany", () => [
+    { id: 1, name: "English", grade: "7", pathway: null },
+  ]);
+  handlers.set("assessment.findMany", () => [
+    { studentId: 11, score: "EE1", learningArea: { id: 1, name: "English" } },
+    { studentId: 12, score: "BE2", learningArea: { id: 1, name: "English" } },
+  ]);
+  handlers.set("learnerProfile.findMany", () => [
+    { studentId: 11, category: "COMMUNICATION", level: "BEGINNING" },
+  ]);
+  handlers.set("reportCard.findMany", () => [
+    { id: 71, studentId: 11 },
+    { id: 72, studentId: 12 },
+  ]);
+  handlers.set("reportCard.update", (args) => ({ id: args.where.id, ...args.data }));
+
+  const res = await api("/api/v1/report-cards/bulk", {
+    user: teacherUser,
+    method: "POST",
+    body: { classId: 3, term: "1", year: "2026", regenerateExisting: true },
+  });
+  assert.equal(res.status, 200);
+  const { data } = await res.json();
+  assert.equal(data.created, 0);
+  assert.equal(data.refreshed, 2);
+  assert.equal(data.skippedExisting, 0);
+  assert.equal(callsFor("reportCard", "createMany").length, 0);
+
+  const updates = callsFor("reportCard", "update");
+  assert.deepEqual(updates.map((call) => call.args.where.id), [71, 72]);
+  for (const call of updates) {
+    assert.ok("overallGrade" in call.args.data);
+    assert.ok("remark" in call.args.data);
+    assert.ok("nextSteps" in call.args.data);
+    assert.equal("teacherRemark" in call.args.data, false);
+    assert.equal("principalRemark" in call.args.data, false);
+  }
+  assert.match(updates[0].args.data.remark, /closer support/);
+});
+
+test("bulk report cards reject learners outside the selected class", async () => {
+  const teacherUser = { id: 50, role: "TEACHER", schoolId: 1, fullName: "T", email: "t@a.test" };
+  handlers.set("class.findFirst", () => ({
+    id: 3,
+    name: "Grade 7 North",
+    grade: "7",
+    stream: "North",
+    pathway: null,
+  }));
+  handlers.set("student.findMany", () => [
+    { id: 11, fullName: "Amina Wanjiku", admissionNo: "ADM-1" },
+  ]);
+
+  const res = await api("/api/v1/report-cards/bulk", {
+    user: teacherUser,
+    method: "POST",
+    body: { classId: 3, term: "1", year: "2026", studentIds: [11, 99] },
+  });
+  assert.equal(res.status, 400);
+  const body = await res.json();
+  assert.match(body.message, /not in this class/);
+  assert.equal(callsFor("assessment", "findMany").length, 0);
+  assert.equal(callsFor("reportCard", "createMany").length, 0);
+  assert.deepEqual(callsFor("student", "findMany")[0].args.where, {
+    schoolId: 1,
+    classId: 3,
+    id: { in: [11, 99] },
+  });
+});
+
+test("students cannot preview or generate bulk report cards", async () => {
+  const studentUser = { id: 40, role: "STUDENT", schoolId: 1, fullName: "S", email: "s@a.test" };
+  const preview = await api("/api/v1/report-cards/bulk/preview?classId=3&term=1&year=2026", {
+    user: studentUser,
+  });
+  assert.equal(preview.status, 403);
+  const bulk = await api("/api/v1/report-cards/bulk", {
+    user: studentUser,
+    method: "POST",
+    body: { classId: 3, term: "1", year: "2026" },
+  });
+  assert.equal(bulk.status, 403);
+  assert.equal(callsFor("class", "findFirst").length, 0);
+});
+
+test("single report card generation returns a friendly duplicate error", async () => {
+  const teacherUser = { id: 50, role: "TEACHER", schoolId: 1, fullName: "T", email: "t@a.test" };
+  handlers.set("student.findUnique", () => ({
+    id: 2,
+    schoolId: 1,
+    class: { grade: "7", pathway: null },
+  }));
+  handlers.set("reportCard.findFirst", () => null);
+  handlers.set("assessment.findMany", () => [
+    { studentId: 2, score: "EE1", learningArea: { id: 1, name: "English" } },
+  ]);
+  handlers.set("reportCard.create", () => {
+    const err = new Error("Unique constraint failed");
+    err.code = "P2002";
+    throw err;
+  });
+
+  const res = await api("/api/v1/report-cards/generate", {
+    user: teacherUser,
+    method: "POST",
+    body: { studentId: 2, term: "1", year: "2026" },
+  });
+  assert.equal(res.status, 400);
+  const body = await res.json();
+  assert.match(body.message, /already exists/);
+});

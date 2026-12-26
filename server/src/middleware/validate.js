@@ -425,6 +425,26 @@ export const schemas = {
     nextSteps:        z.string().trim().optional(),
   }),
 
+  reportCardBulkQuery: z.object({
+    classId: positiveInt,
+    term:    z.string().min(1, "Term is required").trim(),
+    year:    z.preprocess(
+               (value) => typeof value === "number" ? String(value) : value,
+               z.string().trim().regex(/^\d{4}$/, "Year must be a four-digit year")
+             ),
+  }),
+
+  bulkGenerateReportCards: z.object({
+    classId:            positiveInt,
+    term:               z.string().min(1, "Term is required").trim(),
+    year:               z.preprocess(
+                          (value) => typeof value === "number" ? String(value) : value,
+                          z.string().trim().regex(/^\d{4}$/, "Year must be a four-digit year")
+                        ),
+    studentIds:         z.array(positiveInt).min(1, "Select at least one learner").max(1000).optional(),
+    regenerateExisting: z.boolean().optional(),
+  }),
+
   // ── Messages ──────────────────────────────────────────────────────────────
 
   sendParentMessage: z.object({
