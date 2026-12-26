@@ -4,6 +4,7 @@ import {
   exportGradesToCSVController,
   exportGradesToExcelController,
   exportReportCardToPDFController,
+  exportClassReportCardsZipController,
   exportCompetencyReportController,
   exportAllReportCardsController,
 } from "../controllers/export.controller.js";
@@ -55,6 +56,15 @@ router.get(
   authorize("ADMIN", "TEACHER", "PARENT"),
   validateQuery(schemas.exportQuery),
   exportCompetencyReportController
+);
+
+// Export all report cards for a class as a ZIP of PDFs
+router.get(
+  "/report-cards/class/zip",
+  protect,
+  authorize("ADMIN", "TEACHER"),
+  validateQuery(schemas.reportCardBulkQuery),
+  exportClassReportCardsZipController
 );
 
 // Export all report cards to Excel

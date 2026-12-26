@@ -1,7 +1,8 @@
+import archiver from "archiver";
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
-import { generateReportPDF } from "../utils/pdf/reportCard.pdf.js";
-import { buildKjseaSummary, filterLearningAreasByGrade } from "../utils/kjsea.js";
+import { createReportPDFBuffer, generateReportPDF } from "../utils/pdf/reportCard.pdf.js";
+import { loadReportCardPdfPayloads } from "../utils/reportCardPdfData.js";
 import {
   exportGradesToJSON,
   exportGradesToCSV,
@@ -9,6 +10,12 @@ import {
   exportReportCardToPDF,
   exportCompetencyReportToExcel,
 } from "../utils/export.utils.js";
+
+const safeFilenamePart = (value, fallback = "item") =>
+  String(value ?? "")
+    .replace(/[^a-z0-9._-]+/gi, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "") || fallback;
 
 const getAllowedStudentFilter = async (req) => {
   if (req.user.role === "PARENT") {
@@ -193,75 +200,88 @@ export const exportReportCardToPDFController = async (req, res) => {
       }
     }
 
-    // Fetch all assessments for this student + term, grouped into KJSEA learning areas
-    const [assessments, learningAreaCatalog] = await Promise.all([
-      prisma.assessment.findMany({
-        where: {
-          studentId: reportCard.studentId,
-          term: reportCard.term,
-        },
-        include: { learningArea: true },
-      }),
-      prisma.learningArea.findMany({ select: { id: true, name: true, grade: true, pathway: true } }),
-    ]);
-
-    const kjsea = buildKjseaSummary(assessments, {
-      learningAreas: filterLearningAreasByGrade(
-        learningAreaCatalog,
-        reportCard.student?.class?.grade,
-        reportCard.student?.class?.pathway
-      ),
+    const payloads = await loadReportCardPdfPayloads({
+      reports: [reportCard],
+      schoolId: req.user.schoolId,
     });
-
-    const pdfData = {
-      student:         reportCard.student,
-      term:            reportCard.term,
-      year:            reportCard.year,
-      overallGrade:    reportCard.overallGrade,
-      remark:          reportCard.remark,
-      strengths:       reportCard.strengths,
-      nextSteps:       reportCard.nextSteps,
-      learnerProfileSummary: reportCard.learnerProfileSummary,
-      teacherRemark:   reportCard.teacherRemark,
-      principalRemark: reportCard.principalRemark,
-      kjsea,
-      // School settings for header
-      schoolSettings: await prisma.schoolSettings.findFirst({ where: { schoolId: req.user.schoolId } })
-        ?? { schoolName: "SchoolHub CBC Academy" },
-      // Attendance for this student
-      attendance: await (async () => {
-        const att = await prisma.attendance.findMany({
-          where: { studentId: reportCard.studentId, term: reportCard.term },
-        });
-        return {
-          total:   att.length,
-          present: att.filter(a => a.status === "PRESENT").length,
-          absent:  att.filter(a => a.status === "ABSENT").length,
-          late:    att.filter(a => a.status === "LATE").length,
-        };
-      })(),
-      // Core competencies for this student
-      competencies: await (async () => {
-        const comps = await prisma.competency.findMany({
-          where: { studentId: reportCard.studentId },
-          select: { name: true },
-        });
-        return [...new Set(comps.map(c => c.name))];
-      })(),
-      // Class teacher name
-      classTeacher: reportCard.student?.class
-        ? await (async () => {
-            const teacher = await prisma.teacher.findFirst({
-              where: { classId: reportCard.student.class.id },
-            });
-            return teacher?.fullName ?? null;
-          })()
-        : null,
-    };
-
-    generateReportPDF(pdfData, res);
+    generateReportPDF(payloads.get(reportCard.id), res);
   } catch (err) {
     return error(res, err.message);
+  }
+};
+
+// EXPORT ALL REPORT CARDS FOR A CLASS AS A ZIP OF INDIVIDUAL PDFS
+export const exportClassReportCardsZipController = async (req, res) => {
+  try {
+    const query = req.validated?.query ?? req.query;
+    const classId = Number(query.classId);
+    const term = String(query.term ?? "").trim();
+    const year = String(query.year ?? "").trim();
+    const schoolId = req.user.schoolId;
+
+    const klass = await prisma.class.findFirst({
+      where: { id: classId, schoolId },
+      select: { id: true, name: true, grade: true, stream: true, pathway: true },
+    });
+    if (!klass) return error(res, "Class not found", 404);
+
+    const reports = await prisma.reportCard.findMany({
+      where: {
+        term,
+        year,
+        student: { schoolId, classId: klass.id },
+      },
+      include: { student: { include: { class: true } } },
+      orderBy: { studentId: "asc" },
+    });
+    if (reports.length === 0) {
+      return error(res, "No report cards found for this class and term", 404);
+    }
+
+    const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+    const sortedReports = [...reports].sort((left, right) =>
+      collator.compare(left.student?.fullName ?? "", right.student?.fullName ?? "") ||
+      collator.compare(left.student?.admissionNo ?? "", right.student?.admissionNo ?? "") ||
+      left.studentId - right.studentId
+    );
+
+    const payloads = await loadReportCardPdfPayloads({ reports: sortedReports, schoolId });
+    const files = [];
+    for (const report of sortedReports) {
+      const buffer = await createReportPDFBuffer(payloads.get(report.id));
+      const admissionNo = safeFilenamePart(
+        report.student?.admissionNo,
+        `student-${report.studentId}`
+      );
+      files.push({
+        name: `ReportCard_${admissionNo}_Term${safeFilenamePart(report.term, "term")}_${safeFilenamePart(report.year, "year")}.pdf`,
+        buffer,
+      });
+    }
+
+    const safeClass = safeFilenamePart(klass.name, `class-${klass.id}`);
+    const safeTerm = safeFilenamePart(term, "term");
+    const safeYear = safeFilenamePart(year, "year");
+
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="report-cards-${safeClass}-term-${safeTerm}-${safeYear}.zip"`
+    );
+
+    const archive = archiver("zip", { zlib: { level: 6 } });
+    archive.on("error", (err) => {
+      if (!res.headersSent) return error(res, err.message);
+      return res.destroy(err);
+    });
+    archive.pipe(res);
+    for (const file of files) {
+      archive.append(file.buffer, { name: file.name });
+    }
+    await archive.finalize();
+  } catch (err) {
+    if (!res.headersSent) return error(res, err.message);
+    return res.destroy(err);
   }
 };
 

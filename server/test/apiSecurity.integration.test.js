@@ -1826,3 +1826,117 @@ test("single report card generation returns a friendly duplicate error", async (
   const body = await res.json();
   assert.match(body.message, /already exists/);
 });
+
+test("teachers can download a class ZIP of individual report card PDFs", async () => {
+  const teacherUser = { id: 50, role: "TEACHER", schoolId: 1, fullName: "T", email: "t@a.test" };
+  const klass = {
+    id: 3,
+    name: "Grade 7 North",
+    grade: "7",
+    stream: "North",
+    pathway: null,
+  };
+  handlers.set("class.findFirst", () => klass);
+  handlers.set("reportCard.findMany", () => [
+    {
+      id: 71,
+      studentId: 11,
+      term: "1",
+      year: "2026",
+      overallGrade: "A",
+      remark: "Excellent performance.",
+      strengths: "Strong communication",
+      nextSteps: "Keep practicing",
+      learnerProfileSummary: null,
+      teacherRemark: "Great work",
+      principalRemark: null,
+      student: {
+        id: 11,
+        schoolId: 1,
+        fullName: "Amina Wanjiku",
+        admissionNo: "ADM-1",
+        gender: "F",
+        class: { ...klass },
+      },
+    },
+    {
+      id: 72,
+      studentId: 12,
+      term: "1",
+      year: "2026",
+      overallGrade: "B",
+      remark: "Good performance.",
+      strengths: null,
+      nextSteps: "Keep practicing",
+      learnerProfileSummary: null,
+      teacherRemark: null,
+      principalRemark: null,
+      student: {
+        id: 12,
+        schoolId: 1,
+        fullName: "Brian Otieno",
+        admissionNo: "ADM-2",
+        gender: "M",
+        class: { ...klass },
+      },
+    },
+  ]);
+  handlers.set("assessment.findMany", () => [
+    { studentId: 11, term: "1", score: "EE1", learningArea: { id: 1, name: "English" } },
+    { studentId: 12, term: "1", score: "ME1", learningArea: { id: 1, name: "English" } },
+  ]);
+  handlers.set("learningArea.findMany", () => [
+    { id: 1, name: "English", grade: "7", pathway: null },
+  ]);
+  handlers.set("schoolSettings.findFirst", () => ({ schoolName: "EDU LINK Academy" }));
+  handlers.set("attendance.findMany", () => [
+    { studentId: 11, term: "1", status: "PRESENT" },
+    { studentId: 11, term: "1", status: "ABSENT" },
+  ]);
+  handlers.set("competency.findMany", () => [
+    { studentId: 11, name: "Communication" },
+  ]);
+  handlers.set("teacher.findMany", () => [{ classId: 3, fullName: "Mrs Teacher" }]);
+
+  const res = await api("/api/v1/export/report-cards/class/zip?classId=3&term=1&year=2026", {
+    user: teacherUser,
+  });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /application\/zip/);
+  assert.match(
+    res.headers.get("content-disposition"),
+    /report-cards-Grade-7-North-term-1-2026\.zip/
+  );
+  const buffer = Buffer.from(await res.arrayBuffer());
+  assert.equal(buffer.subarray(0, 2).toString(), "PK");
+  assert.ok(buffer.includes(Buffer.from("ReportCard_ADM-1_Term1_2026.pdf")));
+  assert.ok(buffer.includes(Buffer.from("ReportCard_ADM-2_Term1_2026.pdf")));
+
+  assert.deepEqual(callsFor("class", "findFirst")[0].args.where, { id: 3, schoolId: 1 });
+  assert.deepEqual(callsFor("reportCard", "findMany")[0].args.where, {
+    term: "1",
+    year: "2026",
+    student: { schoolId: 1, classId: 3 },
+  });
+  assert.equal(callsFor("reportCard", "findUnique").length, 0);
+  assert.equal(callsFor("assessment", "findMany").length, 1);
+  assert.equal(callsFor("teacher", "findMany").length, 1);
+});
+
+test("class report card ZIP export is scoped and restricted to staff", async () => {
+  const teacherUser = { id: 50, role: "TEACHER", schoolId: 1, fullName: "T", email: "t@a.test" };
+  const studentUser = { id: 40, role: "STUDENT", schoolId: 1, fullName: "S", email: "s@a.test" };
+
+  const forbidden = await api("/api/v1/export/report-cards/class/zip?classId=3&term=1&year=2026", {
+    user: studentUser,
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(callsFor("class", "findFirst").length, 0);
+
+  handlers.set("class.findFirst", () => null);
+  const notFound = await api("/api/v1/export/report-cards/class/zip?classId=99&term=1&year=2026", {
+    user: teacherUser,
+  });
+  assert.equal(notFound.status, 404);
+  assert.equal(callsFor("reportCard", "findMany").length, 0);
+});
