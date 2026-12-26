@@ -854,6 +854,13 @@ export const schemas = {
     studentId: optPositiveInt,
   }),
 
+  assessmentSummaryQuery: z.object({
+    term: optionalText(50),
+    classId: optPositiveInt,
+    studentId: optPositiveInt,
+    search: optionalText(100),
+  }),
+
   disciplineQuery: z.object({
     studentId: optPositiveInt,
   }),

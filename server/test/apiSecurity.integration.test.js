@@ -1511,3 +1511,93 @@ test("class creation stores Senior School pathways and rejects invalid values", 
   assert.equal(nonSenior.status, 400);
   assert.equal(callsFor("class", "create").length, 1);
 });
+
+const summaryStudent = (overrides = {}) => ({
+  id: 12,
+  fullName: "Amina Wanjiku",
+  admissionNo: "JMA-2027-001",
+  class: { id: 3, name: "Grade 4 East", grade: "Grade 4", pathway: null },
+  ...overrides,
+});
+
+test("assessment summaries group a learner's marks into one row per term", async () => {
+  const student = summaryStudent();
+  handlers.set("assessment.findMany", () => [
+    { id: 1, studentId: 12, learningAreaId: 21, score: "EE1", term: "1", assessmentType: "FORMATIVE", student, learningArea: { id: 21, name: "English" } },
+    { id: 2, studentId: 12, learningAreaId: 22, score: "ME1", term: "1", assessmentType: "FORMATIVE", student, learningArea: { id: 22, name: "Mathematics" } },
+    { id: 3, studentId: 12, learningAreaId: 23, score: "BE2", term: "1", assessmentType: "SUMMATIVE", student, learningArea: { id: 23, name: "Integrated Science" } },
+  ]);
+
+  const res = await api("/api/v1/assessments/summary?term=1&search=Amina", { user: admin });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.data.total, 1);
+  assert.equal(body.data.groups.length, 1);
+  const [group] = body.data.groups;
+  assert.equal(group.student.fullName, "Amina Wanjiku");
+  assert.equal(group.term, "1");
+  assert.equal(group.kjsea.assessedCount, 3);
+  assert.equal(group.kjsea.totalPoints, 15);
+  assert.equal(group.kjsea.maxPoints, 24);
+  assert.equal(group.kjsea.meanLevel.code, "ME2");
+  assert.deepEqual(
+    group.kjsea.subjects.map((subject) => [subject.name, subject.level?.code, subject.points]),
+    [
+      ["English", "EE1", 8],
+      ["Mathematics", "ME1", 6],
+      ["Integrated Science", "BE2", 1],
+    ]
+  );
+  const call = callsFor("assessment", "findMany")[0];
+  assert.equal(call.args.where.term, "1");
+  assert.equal(call.args.where.student.schoolId, 1);
+  assert.deepEqual(call.args.where.student.OR, [
+    { fullName: { contains: "Amina" } },
+    { admissionNo: { contains: "Amina" } },
+  ]);
+});
+
+test("assessment summaries paginate distinct learners", async () => {
+  const amina = summaryStudent();
+  const brian = summaryStudent({ id: 13, fullName: "Brian Otieno", admissionNo: "JMA-2027-002" });
+  handlers.set("assessment.findMany", () => [
+    { id: 1, studentId: 13, learningAreaId: 21, score: "ME2", term: "1", assessmentType: null, student: brian, learningArea: { id: 21, name: "English" } },
+    { id: 2, studentId: 12, learningAreaId: 21, score: "EE2", term: "1", assessmentType: null, student: amina, learningArea: { id: 21, name: "English" } },
+    { id: 3, studentId: 12, learningAreaId: 22, score: "EE1", term: "1", assessmentType: null, student: amina, learningArea: { id: 22, name: "Mathematics" } },
+  ]);
+
+  const res = await api("/api/v1/assessments/summary?page=2&limit=1", { user: admin });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.data.total, 2);
+  assert.equal(body.data.totalPages, 2);
+  assert.equal(body.data.page, 2);
+  assert.equal(body.data.groups.length, 1);
+  assert.equal(body.data.groups[0].student.fullName, "Brian Otieno");
+  assert.equal(body.data.groups[0].kjsea.assessedCount, 1);
+});
+
+test("assessment summaries force students to only see their own results", async () => {
+  const studentUser = { id: 40, role: "STUDENT", schoolId: 1, fullName: "Amina Wanjiku", email: "amina@a.test" };
+  handlers.set("student.findUnique", () => ({ id: 12, schoolId: 1 }));
+  handlers.set("assessment.findMany", () => [
+    {
+      id: 1,
+      studentId: 12,
+      learningAreaId: 21,
+      score: "EE1",
+      term: "1",
+      assessmentType: null,
+      student: summaryStudent(),
+      learningArea: { id: 21, name: "English" },
+    },
+  ]);
+
+  const res = await api("/api/v1/assessments/summary?studentId=999", { user: studentUser });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.data.total, 1);
+  const call = callsFor("assessment", "findMany")[0];
+  assert.equal(call.args.where.student.id, 12);
+  assert.deepEqual(callsFor("assessment", "findMany")[0].args.where.student, { schoolId: 1, id: 12 });
+});

@@ -1,6 +1,6 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
-import { isKjseaLevelCode, filterLearningAreasByGrade, orderLearningAreas } from "../utils/kjsea.js";
+import { isKjseaLevelCode, buildKjseaSummary, filterLearningAreasByGrade, orderLearningAreas } from "../utils/kjsea.js";
 import { isSeniorGrade, normalizeGradeKey, normalizePathway } from "../data/cbcLevels.js";
 import { writeAssessmentMatrix } from "../utils/assessmentMatrix.js";
 
@@ -98,6 +98,111 @@ export const getAssessments = async (req, res) => {
       prisma.assessment.count({ where }),
     ]);
     return success(res, { assessments, total }, "Assessments fetched successfully");
+  } catch (err) {
+    return error(res, err.message);
+  }
+};
+
+export const getAssessmentSummaries = async (req, res) => {
+  try {
+    const query = req.validated?.query ?? req.query;
+    const term = String(query.term ?? "").trim();
+    const classId = query.classId ? Number(query.classId) : null;
+    const requestedStudentId = query.studentId ? Number(query.studentId) : null;
+    const search = String(query.search ?? "").trim();
+    const { page, limit, skip, take } = req.pagination;
+    const schoolId = req.user.schoolId;
+
+    const studentWhere = { schoolId };
+    if (classId) studentWhere.classId = classId;
+
+    if (req.user.role === "STUDENT") {
+      const ownStudent = await prisma.student.findUnique({
+        where: { userId: Number(req.user.id) },
+        select: { id: true, schoolId: true },
+      });
+      if (!ownStudent || ownStudent.schoolId !== schoolId) {
+        return success(res, { groups: [], total: 0, page, limit, totalPages: 1 }, "Assessment summaries fetched successfully");
+      }
+      studentWhere.id = ownStudent.id;
+    } else if (requestedStudentId) {
+      studentWhere.id = requestedStudentId;
+    }
+
+    if (search) {
+      studentWhere.OR = [
+        { fullName: { contains: search } },
+        { admissionNo: { contains: search } },
+      ];
+    }
+
+    const where = { student: studentWhere };
+    if (term) where.term = term;
+
+    const assessments = await prisma.assessment.findMany({
+      where,
+      select: {
+        id: true,
+        studentId: true,
+        learningAreaId: true,
+        score: true,
+        term: true,
+        assessmentType: true,
+        student: {
+          select: {
+            id: true,
+            fullName: true,
+            admissionNo: true,
+            class: { select: { id: true, name: true, grade: true, pathway: true } },
+          },
+        },
+        learningArea: { select: { id: true, name: true } },
+      },
+    });
+
+    const grouped = new Map();
+    for (const assessment of assessments) {
+      const studentId = assessment.student?.id ?? assessment.studentId;
+      const assessmentTerm = String(assessment.term ?? "");
+      const key = `${studentId}:${assessmentTerm}`;
+      let group = grouped.get(key);
+      if (!group) {
+        group = { key, student: assessment.student ?? { id: studentId }, term: assessmentTerm, assessments: [], areas: new Map() };
+        grouped.set(key, group);
+      }
+      group.assessments.push(assessment);
+      const areaId = assessment.learningAreaId ?? assessment.learningArea?.id;
+      const areaKey = areaId != null ? `id:${areaId}` : `name:${assessment.learningArea?.name ?? ""}`;
+      if (!group.areas.has(areaKey)) {
+        group.areas.set(areaKey, {
+          id: areaId ?? null,
+          name: assessment.learningArea?.name ?? "Learning area",
+        });
+      }
+    }
+
+    const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+    const groups = [...grouped.values()]
+      .map((group) => ({
+        key: group.key,
+        student: group.student,
+        term: group.term,
+        kjsea: buildKjseaSummary(group.assessments, { learningAreas: [...group.areas.values()] }),
+      }))
+      .sort((left, right) =>
+        collator.compare(left.student?.fullName ?? "", right.student?.fullName ?? "") ||
+        collator.compare(left.student?.admissionNo ?? "", right.student?.admissionNo ?? "") ||
+        collator.compare(left.term, right.term) ||
+        Number(left.student?.id ?? 0) - Number(right.student?.id ?? 0)
+      );
+
+    const total = groups.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    return success(
+      res,
+      { groups: groups.slice(skip, skip + take), total, page, limit, totalPages },
+      "Assessment summaries fetched successfully"
+    );
   } catch (err) {
     return error(res, err.message);
   }
