@@ -233,6 +233,8 @@ model ReportCard {
   principalRemark       String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @default(now()) @updatedAt
+
+  @@unique([studentId, term, year])
 }
 
 model Parent {

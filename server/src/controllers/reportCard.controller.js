@@ -120,6 +120,13 @@ export const generateReportCard = async (req, res) => {
 
     return success(res, { ...report, kjsea }, "Report card generated");
   } catch (err) {
+    if (err.code === "P2002") {
+      return errorResponse(
+        res,
+        "A report card for this student, term, and year already exists. Delete it first to regenerate.",
+        400
+      );
+    }
     return errorResponse(res, err.message);
   }
 };
