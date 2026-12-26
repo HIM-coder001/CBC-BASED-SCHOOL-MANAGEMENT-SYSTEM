@@ -123,12 +123,12 @@ test("marks template download includes grade learning areas and existing levels"
   ]);
 
   const res = await fetch(
-    `${baseUrl}/api/v1/assessments/import/template?classId=7&term=${encodeURIComponent("Term 1")}`,
+    `${baseUrl}/api/v1/assessments/import/template?classId=7&term=${encodeURIComponent("Term 1")}&year=2026`,
     { headers: authHeaders(teacher) }
   );
   assert.equal(res.status, 200);
   assert.match(res.headers.get("content-type"), /spreadsheetml/);
-  assert.match(res.headers.get("content-disposition"), /marks-template-Grade-1-East-Term-1\.xlsx/);
+  assert.match(res.headers.get("content-disposition"), /marks-template-Grade-1-East-Term-1-2026\.xlsx/);
 
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(Buffer.from(await res.arrayBuffer()));
@@ -163,7 +163,7 @@ test("marks import upserts valid rows, updates existing marks, and reports row e
   form.append("file", new Blob([csv], { type: "text/csv" }), "marks.csv");
 
   const res = await fetch(
-    `${baseUrl}/api/v1/assessments/import?classId=7&term=${encodeURIComponent("Term 1")}`,
+    `${baseUrl}/api/v1/assessments/import?classId=7&term=${encodeURIComponent("Term 1")}&year=2026`,
     { method: "POST", headers: authHeaders(teacher), body: form }
   );
   const body = await res.json();
@@ -180,9 +180,9 @@ test("marks import upserts valid rows, updates existing marks, and reports row e
   assert.equal(rawWrites.length, 1);
   assert.match(rawWrites[0].sql, /INSERT INTO Assessment/);
   assert.deepEqual(rawWrites[0].params, [
-    11, 1, "EE1", "Term 1",
-    11, 2, "ME2", "Term 1",
-    11, 3, "AE1", "Term 1",
+    11, 1, "EE1", "Term 1", 2026,
+    11, 2, "ME2", "Term 1", 2026,
+    11, 3, "AE1", "Term 1", 2026,
   ]);
 });
 
@@ -197,7 +197,7 @@ test("marks import rejects unknown column headings before writing", async () => 
     "marks.csv"
   );
   const res = await fetch(
-    `${baseUrl}/api/v1/assessments/import?classId=7&term=${encodeURIComponent("Term 1")}`,
+    `${baseUrl}/api/v1/assessments/import?classId=7&term=${encodeURIComponent("Term 1")}&year=2026`,
     { method: "POST", headers: authHeaders(teacher), body: form }
   );
   const body = await res.json();
@@ -213,7 +213,7 @@ test("marks import rejects files that are not xlsx or csv", async () => {
   const form = new FormData();
   form.append("file", new Blob(["hello"], { type: "text/plain" }), "marks.txt");
   const res = await fetch(
-    `${baseUrl}/api/v1/assessments/import?classId=7&term=${encodeURIComponent("Term 1")}`,
+    `${baseUrl}/api/v1/assessments/import?classId=7&term=${encodeURIComponent("Term 1")}&year=2026`,
     { method: "POST", headers: authHeaders(teacher), body: form }
   );
   assert.equal(res.status, 400);

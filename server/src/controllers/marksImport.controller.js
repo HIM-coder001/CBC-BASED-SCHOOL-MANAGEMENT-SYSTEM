@@ -9,6 +9,7 @@ import {
 } from "../utils/kjsea.js";
 import { parseMarksFile, mapMarksHeaders } from "../utils/marksImport.js";
 import { writeAssessmentMatrix } from "../utils/assessmentMatrix.js";
+import { normalizeAssessmentYear } from "../utils/assessmentYear.js";
 import { formatGradeLabel, formatPathwayLabel } from "../data/cbcLevels.js";
 
 const AREA_SELECT = { id: true, name: true, grade: true, pathway: true };
@@ -28,13 +29,17 @@ const columnLetter = (columnNumber) => {
 
 const getQuery = (req) => {
   const query = req.validated?.query ?? req.query;
+  const term = String(query.term ?? "").trim();
+  const year = normalizeAssessmentYear(query.year);
   return {
     classId: Number(query.classId),
-    term: String(query.term ?? "").trim(),
+    term,
+    year,
   };
 };
 
-const loadMarksContext = async ({ classId, term, schoolId }) => {
+const loadMarksContext = async ({ classId, term, year, schoolId }) => {
+  if (!year) return { error: "A valid four-digit year is required", status: 400 };
   const klass = await prisma.class.findFirst({
     where: { id: classId, schoolId },
     select: { id: true, name: true, grade: true, stream: true, pathway: true },
@@ -58,13 +63,13 @@ const loadMarksContext = async ({ classId, term, schoolId }) => {
       status: 400,
     };
   }
-  return { klass, students, learningAreas, term };
+  return { klass, students, learningAreas, term, year };
 };
 
 export const downloadMarksTemplate = async (req, res) => {
   try {
-    const { classId, term } = getQuery(req);
-    const context = await loadMarksContext({ classId, term, schoolId: req.user.schoolId });
+    const { classId, term, year } = getQuery(req);
+    const context = await loadMarksContext({ classId, term, year, schoolId: req.user.schoolId });
     if (context.error) return error(res, context.error, context.status);
     const { klass, students, learningAreas } = context;
     if (students.length === 0) return error(res, "No learners are enrolled in this class.", 400);
@@ -74,6 +79,7 @@ export const downloadMarksTemplate = async (req, res) => {
     const assessments = await prisma.assessment.findMany({
       where: {
         term,
+        year,
         studentId: { in: studentIds },
         learningAreaId: { in: areaIds },
       },
@@ -88,7 +94,7 @@ export const downloadMarksTemplate = async (req, res) => {
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = "EDU LINK";
-    workbook.title = `KJSEA marks template - ${klass.name} - ${term}`;
+    workbook.title = `KJSEA marks template - ${klass.name} - Term ${term} ${year}`;
 
     const sheet = workbook.addWorksheet("Marks");
     const headers = ["Admission No", "Student Name", ...learningAreas.map((area) => area.name)];
@@ -134,6 +140,7 @@ export const downloadMarksTemplate = async (req, res) => {
     info.addRow([`Class: ${klass.name}`]);
     info.addRow([`Grade: ${formatGradeLabel(klass.grade)}${klass.pathway ? ` · ${formatPathwayLabel(klass.pathway)} pathway` : ""}`]);
     info.addRow([`Term: ${term}`]);
+    info.addRow([`Year: ${year}`]);
     info.addRow([]);
     info.addRow(["How to use this template"]);
     info.addRow(["1. Enter a CBC performance level for each learning area, or leave a cell blank to skip it."]);
@@ -147,8 +154,8 @@ export const downloadMarksTemplate = async (req, res) => {
       info.addRow([level.code, level.label, level.points]);
     }
     info.getRow(1).font = { bold: true, size: 14 };
-    info.getRow(6).font = { bold: true };
-    info.getRow(13).font = { bold: true };
+    info.getRow(7).font = { bold: true };
+    info.getRow(14).font = { bold: true };
     info.getColumn(1).width = 85;
     info.getColumn(2).width = 30;
     info.getColumn(3).width = 12;
@@ -157,7 +164,7 @@ export const downloadMarksTemplate = async (req, res) => {
     const safeClass = String(klass.name).replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 40) || `class-${klass.id}`;
     const safeTerm = term.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 20) || "term";
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    res.setHeader("Content-Disposition", `attachment; filename="marks-template-${safeClass}-${safeTerm}.xlsx"`);
+    res.setHeader("Content-Disposition", `attachment; filename="marks-template-${safeClass}-${safeTerm}-${year}.xlsx"`);
     return res.send(Buffer.from(buffer));
   } catch (err) {
     return error(res, err.message, err.status ?? 500);
@@ -167,8 +174,8 @@ export const downloadMarksTemplate = async (req, res) => {
 export const importMarks = async (req, res) => {
   try {
     if (!req.file) return error(res, "Upload an Excel (.xlsx) or CSV (.csv) file.", 400);
-    const { classId, term } = getQuery(req);
-    const context = await loadMarksContext({ classId, term, schoolId: req.user.schoolId });
+    const { classId, term, year } = getQuery(req);
+    const context = await loadMarksContext({ classId, term, year, schoolId: req.user.schoolId });
     if (context.error) return error(res, context.error, context.status);
     const { klass, students, learningAreas } = context;
     if (students.length === 0) return error(res, "No learners are enrolled in this class.", 400);
@@ -234,13 +241,14 @@ export const importMarks = async (req, res) => {
       const existing = await prisma.assessment.findMany({
         where: {
           term,
+          year,
           studentId: { in: studentIds },
           learningAreaId: { in: areaIds },
         },
         select: { studentId: true, learningAreaId: true },
       });
       const existingKeys = new Set(existing.map((row) => `${row.studentId}:${row.learningAreaId}`));
-      await writeAssessmentMatrix({ entries, term });
+      await writeAssessmentMatrix({ entries, term, year });
       updated = entries.filter((entry) => existingKeys.has(`${entry.studentId}:${entry.learningAreaId}`)).length;
     }
 

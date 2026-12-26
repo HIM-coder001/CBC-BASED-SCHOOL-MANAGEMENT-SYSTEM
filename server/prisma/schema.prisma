@@ -210,11 +210,12 @@ model Assessment {
   learningArea   LearningArea    @relation(fields: [learningAreaId], references: [id])
   score          String
   term           String
+  year           Int
   assessmentType AssessmentType?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @default(now()) @updatedAt
 
-  @@unique([studentId, learningAreaId, term])
+  @@unique([studentId, learningAreaId, term, year])
   @@index([learningAreaId])
 }
 

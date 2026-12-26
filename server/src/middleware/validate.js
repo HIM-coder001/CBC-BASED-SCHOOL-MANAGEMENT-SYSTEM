@@ -313,12 +313,14 @@ export const schemas = {
     learningAreaId: positiveInt,
     score:          assessmentScoreSchema,
     term:           z.string().min(1, "Term is required").trim(),
+    year:           yearNumber,
     assessmentType: z.enum(["FORMATIVE", "SUMMATIVE", "PRACTICAL", "PROJECT"]).optional(),
   }),
 
   bulkCreateAssessments: z.object({
     learningAreaId: positiveInt,
     term:           z.string().min(1, "Term is required").trim(),
+    year:           yearNumber,
     assessmentType: z.enum(["FORMATIVE", "SUMMATIVE", "PRACTICAL", "PROJECT"]).optional(),
     entries: z.array(z.object({
       studentId: positiveInt,
@@ -328,6 +330,7 @@ export const schemas = {
 
   saveAssessmentMatrix: z.object({
     term:           z.string().min(1, "Term is required").trim(),
+    year:           yearNumber,
     assessmentType: z.enum(["FORMATIVE", "SUMMATIVE", "PRACTICAL", "PROJECT"]).optional(),
     entries: z.array(z.object({
       studentId:      positiveInt,
@@ -339,6 +342,7 @@ export const schemas = {
   assessmentMarkbookQuery: z.object({
     classId: positiveInt,
     term:    z.string().min(1, "Term is required").trim().max(50),
+    year:    yearNumber,
   }),
 
   // ── Fees ──────────────────────────────────────────────────────────────────
@@ -876,6 +880,7 @@ export const schemas = {
 
   assessmentSummaryQuery: z.object({
     term: optionalText(50),
+    year: optionalYear,
     classId: optPositiveInt,
     studentId: optPositiveInt,
     search: optionalText(100),

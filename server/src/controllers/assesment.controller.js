@@ -3,6 +3,7 @@ import { success, error } from "../utils/response.js";
 import { isKjseaLevelCode, buildKjseaSummary, filterLearningAreasByGrade, orderLearningAreas } from "../utils/kjsea.js";
 import { isSeniorGrade, normalizeGradeKey, normalizePathway } from "../data/cbcLevels.js";
 import { writeAssessmentMatrix } from "../utils/assessmentMatrix.js";
+import { normalizeAssessmentYear } from "../utils/assessmentYear.js";
 
 const VALID_TYPES = ["FORMATIVE", "SUMMATIVE", "PRACTICAL", "PROJECT"];
 const SCORE_ERROR = "Invalid score value. Must be a KJSEA performance level (EE1–BE2)";
@@ -21,10 +22,12 @@ const areaMatchesGrade = (learningArea, student) => {
 
 export const createAssessment = async (req, res) => {
   try {
-    const { studentId, learningAreaId, score, term, assessmentType } = req.body;
+    const { studentId, learningAreaId, score, term, year, assessmentType } = req.body;
     if (!studentId || !learningAreaId || !score || !term) {
       return error(res, "studentId, learningAreaId, score, and term are required", 400);
     }
+    const assessmentYear = normalizeAssessmentYear(year);
+    if (!assessmentYear) return error(res, "A valid four-digit year is required", 400);
     if (!isKjseaLevelCode(score)) {
       return error(res, SCORE_ERROR, 400);
     }
@@ -52,6 +55,7 @@ export const createAssessment = async (req, res) => {
         learningAreaId: Number(learningAreaId),
         score,
         term: String(term),
+        year: assessmentYear,
         assessmentType: assessmentType || undefined,
       },
       include: ASSESSMENT_INCLUDE,
@@ -59,7 +63,7 @@ export const createAssessment = async (req, res) => {
     return success(res, assessment, "Assessment created successfully");
   } catch (err) {
     if (err.code === "P2002") {
-      return error(res, "Assessment already exists for this student, learning area, and term", 400);
+      return error(res, "Assessment already exists for this student, learning area, term, and year", 400);
     }
     return error(res, err.message);
   }
@@ -74,6 +78,7 @@ export const getAssessments = async (req, res) => {
     // Always scope via the student's school
     const where = { student: { schoolId } };
     if (term) where.term = term;
+    if (year) where.year = Number(year);
     if (req.user.role === "STUDENT") {
       const ownStudent = await prisma.student.findUnique({
         where: { userId: Number(req.user.id) },
@@ -107,6 +112,7 @@ export const getAssessmentSummaries = async (req, res) => {
   try {
     const query = req.validated?.query ?? req.query;
     const term = String(query.term ?? "").trim();
+    const year = query.year ? Number(query.year) : null;
     const classId = query.classId ? Number(query.classId) : null;
     const requestedStudentId = query.studentId ? Number(query.studentId) : null;
     const search = String(query.search ?? "").trim();
@@ -138,6 +144,7 @@ export const getAssessmentSummaries = async (req, res) => {
 
     const where = { student: studentWhere };
     if (term) where.term = term;
+    if (year) where.year = year;
 
     const assessments = await prisma.assessment.findMany({
       where,
@@ -147,6 +154,7 @@ export const getAssessmentSummaries = async (req, res) => {
         learningAreaId: true,
         score: true,
         term: true,
+        year: true,
         assessmentType: true,
         student: {
           select: {
@@ -164,10 +172,18 @@ export const getAssessmentSummaries = async (req, res) => {
     for (const assessment of assessments) {
       const studentId = assessment.student?.id ?? assessment.studentId;
       const assessmentTerm = String(assessment.term ?? "");
-      const key = `${studentId}:${assessmentTerm}`;
+      const assessmentYear = assessment.year != null ? Number(assessment.year) : null;
+      const key = `${studentId}:${assessmentTerm}:${assessmentYear ?? ""}`;
       let group = grouped.get(key);
       if (!group) {
-        group = { key, student: assessment.student ?? { id: studentId }, term: assessmentTerm, assessments: [], areas: new Map() };
+        group = {
+          key,
+          student: assessment.student ?? { id: studentId },
+          term: assessmentTerm,
+          year: assessmentYear,
+          assessments: [],
+          areas: new Map(),
+        };
         grouped.set(key, group);
       }
       group.assessments.push(assessment);
@@ -187,12 +203,14 @@ export const getAssessmentSummaries = async (req, res) => {
         key: group.key,
         student: group.student,
         term: group.term,
+        year: group.year,
         kjsea: buildKjseaSummary(group.assessments, { learningAreas: [...group.areas.values()] }),
       }))
       .sort((left, right) =>
         collator.compare(left.student?.fullName ?? "", right.student?.fullName ?? "") ||
         collator.compare(left.student?.admissionNo ?? "", right.student?.admissionNo ?? "") ||
         collator.compare(left.term, right.term) ||
+        Number(right.year ?? 0) - Number(left.year ?? 0) ||
         Number(left.student?.id ?? 0) - Number(right.student?.id ?? 0)
       );
 
@@ -237,7 +255,7 @@ export const updateAssessment = async (req, res) => {
   } catch (err) {
     if (err.code === "P2025") return error(res, "Record not found", 404);
     if (err.code === "P2002") {
-      return error(res, "Assessment already exists for this student, learning area, and term", 400);
+      return error(res, "Assessment already exists for this student, learning area, term, and year", 400);
     }
     return error(res, err.message);
   }
@@ -264,12 +282,14 @@ export const deleteAssessment = async (req, res) => {
 // BULK CREATE / UPDATE — one learning area, one term, many students
 export const bulkCreateAssessments = async (req, res) => {
   try {
-    const { learningAreaId, term, assessmentType, entries } = req.body;
+    const { learningAreaId, term, year, assessmentType, entries } = req.body;
     // entries: [{ studentId, score }]
 
     if (!learningAreaId || !term || !Array.isArray(entries) || entries.length === 0) {
       return error(res, "learningAreaId, term, and entries[] are required", 400);
     }
+    const assessmentYear = normalizeAssessmentYear(year);
+    if (!assessmentYear) return error(res, "A valid four-digit year is required", 400);
     if (assessmentType && !VALID_TYPES.includes(assessmentType)) {
       return error(res, `Invalid assessmentType. Must be one of: ${VALID_TYPES.join(", ")}`, 400);
     }
@@ -304,6 +324,7 @@ export const bulkCreateAssessments = async (req, res) => {
       where: {
         learningAreaId: Number(learningAreaId),
         term: String(term),
+        year: assessmentYear,
         studentId: { in: uniqueStudentIds },
       },
       select: { studentId: true },
@@ -314,10 +335,11 @@ export const bulkCreateAssessments = async (req, res) => {
       uniqueEntries.map((entry) =>
         prisma.assessment.upsert({
           where: {
-            studentId_learningAreaId_term: {
+            studentId_learningAreaId_term_year: {
               studentId: Number(entry.studentId),
               learningAreaId: Number(learningAreaId),
               term: String(term),
+              year: assessmentYear,
             },
           },
           update: {
@@ -329,6 +351,7 @@ export const bulkCreateAssessments = async (req, res) => {
             learningAreaId: Number(learningAreaId),
             score: entry.score,
             term: String(term),
+            year: assessmentYear,
             assessmentType: assessmentType || undefined,
           },
         })
@@ -352,6 +375,8 @@ export const getAssessmentMarkbook = async (req, res) => {
     const query = req.validated?.query ?? req.query;
     const classId = Number(query.classId);
     const term = String(query.term ?? "").trim();
+    const assessmentYear = normalizeAssessmentYear(query.year);
+    if (!assessmentYear) return error(res, "A valid four-digit year is required", 400);
     const schoolId = req.user.schoolId;
 
     const klass = await prisma.class.findFirst({
@@ -376,6 +401,7 @@ export const getAssessmentMarkbook = async (req, res) => {
       ? await prisma.assessment.findMany({
           where: {
             term,
+            year: assessmentYear,
             studentId: { in: studentIds },
             learningAreaId: { in: areaIds },
           },
@@ -385,7 +411,7 @@ export const getAssessmentMarkbook = async (req, res) => {
 
     return success(
       res,
-      { class: klass, learningAreas, students, assessments },
+      { class: klass, term, year: assessmentYear, learningAreas, students, assessments },
       "Markbook fetched successfully"
     );
   } catch (err) {
@@ -396,10 +422,12 @@ export const getAssessmentMarkbook = async (req, res) => {
 // SAVE MATRIX — many learners × many learning areas for one term
 export const saveAssessmentMatrix = async (req, res) => {
   try {
-    const { term, assessmentType, entries } = req.body;
+    const { term, year, assessmentType, entries } = req.body;
     if (!term || !Array.isArray(entries) || entries.length === 0) {
       return error(res, "term and entries[] are required", 400);
     }
+    const assessmentYear = normalizeAssessmentYear(year);
+    if (!assessmentYear) return error(res, "A valid four-digit year is required", 400);
     if (assessmentType && !VALID_TYPES.includes(assessmentType)) {
       return error(res, `Invalid assessmentType. Must be one of: ${VALID_TYPES.join(", ")}`, 400);
     }
@@ -454,6 +482,7 @@ export const saveAssessmentMatrix = async (req, res) => {
     const existing = await prisma.assessment.findMany({
       where: {
         term: String(term),
+        year: assessmentYear,
         studentId: { in: studentIds },
         learningAreaId: { in: areaIds },
       },
@@ -463,7 +492,12 @@ export const saveAssessmentMatrix = async (req, res) => {
       existing.map((row) => `${row.studentId}:${row.learningAreaId}`)
     );
 
-    await writeAssessmentMatrix({ entries: uniqueEntries, term: String(term), assessmentType });
+    await writeAssessmentMatrix({
+      entries: uniqueEntries,
+      term: String(term),
+      year: assessmentYear,
+      assessmentType,
+    });
 
     const updated = uniqueEntries.filter((entry) =>
       existingKeys.has(`${entry.studentId}:${entry.learningAreaId}`)
