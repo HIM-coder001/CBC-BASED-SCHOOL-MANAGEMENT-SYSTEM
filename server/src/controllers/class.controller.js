@@ -1,13 +1,41 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
+import { isSeniorGrade, normalizePathway } from "../data/cbcLevels.js";
+
+const resolveClassGradePathway = (rawGrade, rawPathway) => {
+  const grade = String(rawGrade ?? "").trim();
+  const senior = isSeniorGrade(grade);
+  const pathwayInput = String(rawPathway ?? "").trim();
+  if (!senior) {
+    if (pathwayInput) {
+      return { error: "Pathways are only available for Senior School (Grades 10–12)" };
+    }
+    return { grade, pathway: null };
+  }
+  if (!pathwayInput) return { grade, pathway: null };
+  const pathway = normalizePathway(pathwayInput);
+  if (!pathway) {
+    return { error: "Pathway must be STEM, Social Sciences or Arts & Sports Science" };
+  }
+  return { grade, pathway };
+};
 
 export const createClass = async (req, res) => {
   try {
     const schoolId = req.user.schoolId;
-    const { name, grade, stream } = req.body;
+    const { name, grade: rawGrade, stream, pathway: rawPathway } = req.body;
+
+    const resolved = resolveClassGradePathway(rawGrade, rawPathway);
+    if (resolved.error) return error(res, resolved.error, 400);
 
     const newClass = await prisma.class.create({
-      data: { name, grade, stream: stream ?? "", schoolId },
+      data: {
+        name,
+        grade: resolved.grade,
+        stream: stream ?? "",
+        pathway: resolved.pathway,
+        schoolId,
+      },
       include: { students: true, teachers: true },
     });
     return success(res, newClass, "Class created");
@@ -56,13 +84,23 @@ export const updateClass = async (req, res) => {
     const existing = await prisma.class.findUnique({ where: { id: Number(id) } });
     if (!existing || existing.schoolId !== req.user.schoolId) return error(res, "Class not found", 404);
 
-    const { name, grade, stream } = req.body;
+    const { name, grade: rawGrade, stream, pathway: rawPathway } = req.body;
+    const nextGrade = rawGrade !== undefined ? rawGrade : existing.grade;
+    const nextPathway = rawPathway !== undefined
+      ? rawPathway
+      : isSeniorGrade(nextGrade)
+        ? existing.pathway
+        : null;
+    const resolved = resolveClassGradePathway(nextGrade, nextPathway);
+    if (resolved.error) return error(res, resolved.error, 400);
+
     const updated = await prisma.class.update({
       where: { id: Number(id) },
       data: {
-        ...(name   && { name }),
-        ...(grade  && { grade }),
+        ...(name !== undefined && name !== "" && { name }),
+        grade: resolved.grade,
         ...(stream !== undefined && { stream }),
+        pathway: resolved.pathway,
       },
       include: { students: true, teachers: true },
     });
