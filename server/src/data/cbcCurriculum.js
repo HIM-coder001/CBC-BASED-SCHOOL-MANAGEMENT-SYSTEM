@@ -1,62 +1,227 @@
 /**
- * Full CBC Curriculum — Upper Primary (Grade 4–6) + Junior Secondary (Grade 7–9)
+ * Full CBC Curriculum — Pre-Primary (PP1–PP2) to Senior School (Grade 10–12)
  * Structure: LearningArea → Strands → SubStrands
  */
+import { bandForGrade, normalizeGrade, normalizePathway } from "./cbcLevels.js";
 
-export const CBC_CURRICULUM = [
+const toStrands = (strands = []) =>
+  strands.map(([name, subStrands]) => ({ name, subStrands }));
 
-  // LOWER PRIMARY — Grades 1–3 (foundation)
-  {
-    name: "English", grade: "1",
-    strands: [
-      { name: "Listening and Speaking", subStrands: ["Listening", "Speaking"] },
-      { name: "Reading", subStrands: ["Letter Recognition", "Simple Words"] },
-      { name: "Writing", subStrands: ["Handwriting", "Simple Sentences"] },
-    ],
-  },
-  {
-    name: "Kiswahili", grade: "1",
-    strands: [
-      { name: "Kusikiliza na Kuzungumza", subStrands: ["Kusikiliza", "Kuzungumza"] },
-      { name: "Kusoma", subStrands: ["Herufi", "Maneno Rahisi"] },
-    ],
-  },
-  {
-    name: "Mathematics", grade: "1",
-    strands: [
-      { name: "Numbers", subStrands: ["Counting", "Number Recognition"] },
-      { name: "Measurement", subStrands: ["Length", "Mass"] },
-    ],
-  },
-  {
-    name: "English", grade: "2",
-    strands: [
-      { name: "Reading", subStrands: ["Fluency", "Comprehension"] },
-      { name: "Writing", subStrands: ["Sentences", "Paragraphs"] },
-    ],
-  },
-  {
-    name: "Mathematics", grade: "2",
-    strands: [
-      { name: "Numbers", subStrands: ["Addition", "Subtraction"] },
-    ],
-  },
-  {
-    name: "English", grade: "3",
-    strands: [
-      { name: "Reading", subStrands: ["Comprehension", "Vocabulary"] },
-      { name: "Writing", subStrands: ["Creative Writing", "Grammar"] },
-    ],
-  },
-  {
-    name: "Mathematics", grade: "3",
-    strands: [
-      { name: "Numbers", subStrands: ["Multiplication", "Division"] },
-    ],
-  },
+const buildAreas = (grade, entries) =>
+  entries.map(([name, strands]) => ({ name, grade, strands: toStrands(strands) }));
 
-  // UPPER PRIMARY — Grade 4
-   
+// ══════════════════════════════════════════════════════════════════════════
+// PRE-PRIMARY — PP1 & PP2 Activity Areas
+// ══════════════════════════════════════════════════════════════════════════
+const PRE_PRIMARY_PROGRESSION = {
+  PP1: [
+    ["Language Activities", [
+      ["Listening and Speaking", ["Listening to Stories", "Following Instructions", "Rhymes and Songs", "Naming Objects"]],
+      ["Reading Readiness", ["Picture Reading", "Visual Discrimination", "Letter Recognition", "Print Awareness"]],
+      ["Writing Readiness", ["Fine Motor Skills", "Pencil Grip", "Pattern Tracing", "Name Recognition"]],
+    ]],
+    ["Mathematical Activities", [
+      ["Numbers", ["Counting 1–10", "Number Recognition", "Number Value", "Matching Quantities"]],
+      ["Measurement", ["Size and Comparison", "Long and Short", "Heavy and Light", "Day and Night"]],
+      ["Geometry and Patterns", ["Common Shapes", "Simple Patterns", "Position and Direction", "Sorting Objects"]],
+    ]],
+    ["Environmental Activities", [
+      ["Our Home and School", ["Family Members", "My School", "Personal Belongings", "Rooms and Spaces"]],
+      ["Weather and Our Environment", ["Weather Changes", "Water Around Us", "Plants and Animals", "Caring for the Environment"]],
+      ["Health and Safety", ["Personal Hygiene", "Clean Water", "Safe Play", "Healthy Habits"]],
+    ]],
+    ["Psychomotor and Creative Activities", [
+      ["Fine Motor Skills", ["Cutting and Pasting", "Moulding", "Beadwork", "Drawing and Colouring"]],
+      ["Gross Motor Skills", ["Running and Jumping", "Balancing", "Ball Games", "Outdoor Play"]],
+      ["Creative Arts", ["Singing", "Dancing", "Storytelling", "Pretend Play"]],
+    ]],
+    ["Religious Activities", [
+      ["Religious Stories", ["Creation Stories", "Stories of Faith", "Moral Stories", "Religious Songs"]],
+      ["Religious Practices", ["Prayers", "Places of Worship", "Festivals", "Sharing and Giving"]],
+      ["Values and Relationships", ["Sharing and Caring", "Honesty", "Respect", "Forgiveness"]],
+    ]],
+  ],
+  PP2: [
+    ["Language Activities", [
+      ["Listening and Speaking", ["Listening Comprehension", "Story Retelling", "Conversation", "Reciting Rhymes"]],
+      ["Reading Readiness", ["Letter Sounds", "Sound Blending", "Picture Stories", "Sight Words"]],
+      ["Writing Readiness", ["Pencil Control", "Letter Formation", "Pattern Writing", "Writing My Name"]],
+    ]],
+    ["Mathematical Activities", [
+      ["Numbers", ["Counting 1–20", "Number Recognition", "Number Value", "Ordering Numbers"]],
+      ["Measurement", ["Size and Comparison", "Long and Short", "Heavy and Light", "Time and Sequence"]],
+      ["Geometry and Patterns", ["Shapes Around Us", "Extending Patterns", "Position and Direction", "Grouping Data"]],
+    ]],
+    ["Environmental Activities", [
+      ["Our Home and School", ["Family Roles", "Our School Community", "Caring for Belongings", "Keeping School Clean"]],
+      ["Weather and Our Environment", ["Weather and Clothing", "Uses of Water", "Caring for Plants and Animals", "Recycling and Waste"]],
+      ["Health and Safety", ["Personal Hygiene", "Food Safety", "Road Safety", "Healthy Living"]],
+    ]],
+    ["Psychomotor and Creative Activities", [
+      ["Fine Motor Skills", ["Cutting and Pasting", "Moulding and Modelling", "Threading", "Drawing and Painting"]],
+      ["Gross Motor Skills", ["Running and Chasing", "Balancing", "Ball Games", "Obstacle Play"]],
+      ["Creative Arts", ["Singing and Rhythm", "Dancing", "Role Play", "Creative Storytelling"]],
+    ]],
+    ["Religious Activities", [
+      ["Religious Stories", ["Creation Stories", "Stories of Faith", "Moral Stories", "Religious Songs"]],
+      ["Religious Practices", ["Prayers", "Places of Worship", "Festivals", "Sharing and Giving"]],
+      ["Values and Relationships", ["Sharing and Caring", "Honesty", "Respect", "Forgiveness"]],
+    ]],
+  ],
+};
+
+const PRE_PRIMARY_CURRICULUM = Object.entries(PRE_PRIMARY_PROGRESSION).flatMap(([grade, entries]) =>
+  buildAreas(grade, entries)
+);
+
+// ══════════════════════════════════════════════════════════════════════════
+// LOWER PRIMARY — Grades 1–3
+// ══════════════════════════════════════════════════════════════════════════
+const LOWER_PRIMARY_AREAS = [
+  ["english", "English"],
+  ["kiswahili", "Kiswahili / KSL"],
+  ["mathematics", "Mathematics"],
+  ["environmental", "Environmental Activities"],
+  ["hygiene", "Hygiene and Nutrition Activities"],
+  ["religious", "Religious Education Activities"],
+  ["movement", "Movement and Creative Activities"],
+];
+
+const LOWER_PRIMARY_PROGRESSION = {
+  "1": {
+    english: [
+      ["Listening and Speaking", ["Listening to Instructions", "Greetings and Politeness", "Rhymes and Songs", "Naming Objects"]],
+      ["Reading", ["Letter Sounds", "Phonics and Word Recognition", "Picture Reading", "Simple Sentences"]],
+      ["Writing", ["Handwriting Practice", "Letter Formation", "Word Writing", "Simple Sentences"]],
+      ["Grammar and Language Use", ["Nouns and Pronouns", "Simple Present Tense", "Plurals", "Capital Letters and Full Stops"]],
+    ],
+    kiswahili: [
+      ["Kusikiliza na Kuzungumza", ["Kusikiliza", "Kuzungumza", "Salamu na Adabu", "Nyimbo na Mashairi"]],
+      ["Kusoma", ["Herufi", "Silabi", "Maneno Rahisi", "Sentensi Fupi"]],
+      ["Kuandika", ["Kushika Kalamu", "Kuandika Herufi", "Kuandika Maneno", "Sentensi Fupi"]],
+      ["Sarufi", ["Nomino", "Vitenzi", "Vivumishi", "Uakifishaji wa Msingi"]],
+      ["Kenyan Sign Language", ["Sign Recognition", "Fingerspelling", "Everyday Signs", "Visual Communication"]],
+    ],
+    mathematics: [
+      ["Numbers", ["Counting 1–50", "Number Recognition", "Place Value", "Addition and Subtraction"]],
+      ["Measurement", ["Length", "Mass", "Capacity", "Time"]],
+      ["Geometry", ["2D Shapes", "3D Objects", "Position and Direction", "Patterns"]],
+      ["Data Handling", ["Sorting", "Grouping", "Pictographs", "Interpreting Data"]],
+    ],
+    environmental: [
+      ["Social Environment", ["My Family", "My School", "Community Helpers", "Our Market"]],
+      ["Natural Environment", ["Weather", "Water", "Plants", "Animals"]],
+      ["Health and Safety", ["Personal Hygiene", "Clean Surroundings", "Food Safety", "Road Safety"]],
+    ],
+    hygiene: [
+      ["Personal Hygiene", ["Washing Hands", "Brushing Teeth", "Bathing", "Clean Clothing"]],
+      ["Food and Nutrition", ["Food Groups", "Healthy Meals", "Clean Food", "Table Manners"]],
+      ["Health Practices", ["Rest and Sleep", "Physical Exercise", "Toilet Use", "Immunization Awareness"]],
+    ],
+    religious: [
+      ["Christian Religious Education", ["Creation", "Bible Stories", "Prayers", "Christian Values"]],
+      ["Islamic Religious Education", ["Quran", "Pillars of Islam", "Prayers", "Islamic Values"]],
+      ["Hindu Religious Education", ["Hindu Scriptures", "Hindu Values", "Worship", "Festivals"]],
+    ],
+    movement: [
+      ["Sports and Movement", ["Locomotor Movements", "Balancing", "Ball Games", "Outdoor Play"]],
+      ["Creative Arts", ["Drawing and Colouring", "Modelling", "Craft", "Pattern Making"]],
+      ["Music and Dance", ["Singing", "Rhythm Games", "Dancing", "Percussion"]],
+    ],
+  },
+  "2": {
+    english: [
+      ["Listening and Speaking", ["Listening Comprehension", "Polite Expressions", "Storytelling", "Oral Presentation"]],
+      ["Reading", ["Letter Sounds", "Sight Words", "Reading Fluency", "Reading Comprehension"]],
+      ["Writing", ["Handwriting", "Word Building", "Sentence Writing", "Short Compositions"]],
+      ["Grammar and Language Use", ["Nouns and Verbs", "Present and Past Tense", "Adjectives", "Punctuation"]],
+    ],
+    kiswahili: [
+      ["Kusikiliza na Kuzungumza", ["Kusikiliza Hadithi", "Mazungumzo", "Matamshi", "Hadithi Fupi"]],
+      ["Kusoma", ["Silabi", "Maneno", "Usomaji wa Sentensi", "Ufahamu wa Kusoma"]],
+      ["Kuandika", ["Kuandika Maneno", "Kuandika Sentensi", "Insha Fupi", "Uakifishaji"]],
+      ["Sarufi", ["Nomino", "Vitenzi", "Vivumishi", "Wakati"]],
+      ["Kenyan Sign Language", ["Sign Recognition", "Fingerspelling", "Everyday Signs", "Visual Communication"]],
+    ],
+    mathematics: [
+      ["Numbers", ["Counting 1–100", "Place Value", "Addition with Carrying", "Subtraction with Borrowing"]],
+      ["Measurement", ["Length", "Mass", "Capacity", "Money and Time"]],
+      ["Geometry", ["2D Shapes and Properties", "3D Objects", "Symmetry", "Patterns"]],
+      ["Data Handling", ["Collecting Data", "Tables", "Pictographs", "Interpreting Data"]],
+    ],
+    environmental: [
+      ["Social Environment", ["Family and Relationships", "School Community", "Community Services", "Transport"]],
+      ["Natural Environment", ["Water Sources", "Soil", "Weather and Seasons", "Plants and Animals"]],
+      ["Health and Safety", ["Personal Hygiene", "Sanitation", "Food Safety", "Safety at Home and School"]],
+    ],
+    hygiene: [
+      ["Personal Hygiene", ["Hand Washing", "Dental Care", "Body Care", "Clean Clothing"]],
+      ["Food and Nutrition", ["Balanced Meals", "Food Groups", "Food Preparation", "Safe Food Handling"]],
+      ["Health Practices", ["Physical Exercise", "Rest and Sleep", "Disease Prevention", "First Aid Basics"]],
+    ],
+    religious: [
+      ["Christian Religious Education", ["Creation", "Bible Stories", "Prayers", "Christian Values"]],
+      ["Islamic Religious Education", ["Quran", "Pillars of Islam", "Prayers", "Islamic Values"]],
+      ["Hindu Religious Education", ["Hindu Scriptures", "Hindu Values", "Worship", "Festivals"]],
+    ],
+    movement: [
+      ["Sports and Movement", ["Locomotor and Non-Locomotor Skills", "Balancing", "Ball Games", "Rhythmic Movement"]],
+      ["Creative Arts", ["Drawing and Painting", "Craft", "Modelling", "Paper Craft"]],
+      ["Music and Dance", ["Singing", "Rhythm and Tempo", "Traditional Dances", "Percussion"]],
+    ],
+  },
+  "3": {
+    english: [
+      ["Listening and Speaking", ["Listening for Details", "Conversation Skills", "Debate and Discussion", "Oral Presentation"]],
+      ["Reading", ["Reading Fluency", "Vocabulary Development", "Comprehension", "Reading for Pleasure"]],
+      ["Writing", ["Handwriting", "Sentence Construction", "Paragraph Writing", "Creative Writing"]],
+      ["Grammar and Language Use", ["Parts of Speech", "Tenses", "Punctuation", "Sentence Structure"]],
+    ],
+    kiswahili: [
+      ["Kusikiliza na Kuzungumza", ["Kusikiliza kwa Makini", "Mazungumzo", "Matamshi", "Kujieleza"]],
+      ["Kusoma", ["Usomaji wa Haraka", "Ufahamu wa Kusoma", "Msamiati", "Kusoma kwa Burudani"]],
+      ["Kuandika", ["Kuandika Sentensi", "Insha Fupi", "Uandishi wa Habari", "Uakifishaji"]],
+      ["Sarufi", ["Nomino", "Vitenzi", "Vivumishi", "Viunganishi"]],
+      ["Kenyan Sign Language", ["Sign Recognition", "Fingerspelling", "Everyday Signs", "Visual Communication"]],
+    ],
+    mathematics: [
+      ["Numbers", ["Whole Numbers to 1000", "Multiplication", "Division", "Fractions"]],
+      ["Measurement", ["Length and Perimeter", "Mass", "Capacity", "Time and Money"]],
+      ["Geometry", ["2D Shapes", "3D Objects", "Angles", "Patterns and Symmetry"]],
+      ["Data Handling", ["Collecting Data", "Bar Charts", "Pictographs", "Interpreting Data"]],
+    ],
+    environmental: [
+      ["Social Environment", ["Family and Culture", "School and Community", "County and Leaders", "Transport and Communication"]],
+      ["Natural Environment", ["Weather and Climate", "Water Conservation", "Soil and Land", "Conservation"]],
+      ["Health and Safety", ["Personal Hygiene", "Environmental Health", "Food and Nutrition", "Safety and First Aid"]],
+    ],
+    hygiene: [
+      ["Personal Hygiene", ["Personal Care", "Dental and Eye Care", "Clean Clothing", "Puberty Awareness"]],
+      ["Food and Nutrition", ["Food Groups", "Meal Planning", "Food Storage", "Food Safety"]],
+      ["Health Practices", ["Physical Activity", "Rest and Sleep", "Disease Prevention", "First Aid and Safety"]],
+    ],
+    religious: [
+      ["Christian Religious Education", ["Creation", "Bible Stories", "Prayers", "Christian Values"]],
+      ["Islamic Religious Education", ["Quran", "Pillars of Islam", "Prayers", "Islamic Values"]],
+      ["Hindu Religious Education", ["Hindu Scriptures", "Hindu Values", "Worship", "Festivals"]],
+    ],
+    movement: [
+      ["Sports and Movement", ["Athletics Basics", "Balancing and Coordination", "Team Games", "Traditional Games"]],
+      ["Creative Arts", ["Drawing and Painting", "Modelling", "Craft", "Portfolio Display"]],
+      ["Music and Dance", ["Singing", "Rhythm and Movement", "Traditional Dance", "Musical Instruments"]],
+    ],
+  },
+};
+
+const LOWER_PRIMARY_CURRICULUM = Object.entries(LOWER_PRIMARY_PROGRESSION).flatMap(([grade, areas]) =>
+  LOWER_PRIMARY_AREAS.map(([key, name]) => ({
+    name,
+    grade,
+    strands: toStrands(areas[key]),
+  }))
+);
+
+const UPPER_AND_JUNIOR_CURRICULUM = [
   {
     name: "English", grade: "4",
     strands: [
@@ -496,3 +661,424 @@ export const CBC_CURRICULUM = [
     ],
   },
 ];
+
+// ══════════════════════════════════════════════════════════════════════════
+// SENIOR SCHOOL — Grades 10–12: Core Subjects + Pathways
+// ══════════════════════════════════════════════════════════════════════════
+const toSeniorAreas = (entries) =>
+  entries.map(({ name, strands }) => ({ name, strands: toStrands(strands) }));
+
+const SENIOR_CORE_SUBJECTS = toSeniorAreas([
+  {
+    name: "English Language",
+    strands: [
+      ["Listening and Speaking", ["Listening Comprehension", "Oral Presentation", "Debate and Discussion", "Public Speaking"]],
+      ["Reading and Comprehension", ["Close Reading", "Critical Analysis", "Extensive Reading", "Media and Digital Texts"]],
+      ["Writing", ["Academic Writing", "Creative Writing", "Argumentative Essays", "Functional Writing"]],
+      ["Grammar and Language Use", ["Advanced Grammar", "Stylistics", "Punctuation and Editing", "Language and Meaning"]],
+      ["Literature", ["Prose", "Poetry", "Drama", "Literary Appreciation"]],
+    ],
+  },
+  {
+    name: "Kiswahili / KSL",
+    strands: [
+      ["Kusikiliza na Kuzungumza", ["Kusikiliza kwa Ufaafu", "Mazungumzo", "Midahalo", "Uwasilishaji"]],
+      ["Kusoma", ["Usomaji wa Kina", "Ufahamu wa Kusoma", "Uchambuzi wa Maandishi", "Utafiti"]],
+      ["Kuandika", ["Insha za Kitaaluma", "Insha za Ubunifu", "Makala", "Uandishi wa Kidijitali"]],
+      ["Sarufi na Matumizi ya Lugha", ["Mofolojia", "Sintaksia", "Fonolojia", "Mitindo ya Lugha"]],
+      ["Fasihi", ["Riwaya", "Tamthilia", "Ushairi", "Hadithi Fupi"]],
+    ],
+  },
+  {
+    name: "Mathematics",
+    strands: [
+      ["Algebra and Functions", ["Polynomials", "Functions and Graphs", "Sequences and Series", "Matrices and Transformations"]],
+      ["Geometry and Trigonometry", ["Trigonometric Functions", "Coordinate Geometry", "Vectors", "Three-Dimensional Geometry"]],
+      ["Calculus", ["Limits and Continuity", "Differentiation", "Integration", "Applications of Calculus"]],
+      ["Statistics and Probability", ["Data Representation", "Measures of Dispersion", "Probability", "Statistical Inference"]],
+      ["Financial Mathematics", ["Simple and Compound Interest", "Annuities", "Investment and Risk", "Mathematical Modelling"]],
+    ],
+  },
+  {
+    name: "Physical Education and Sports",
+    strands: [
+      ["Athletics and Games", ["Track Events", "Field Events", "Team Games", "Individual Sports"]],
+      ["Physical Fitness", ["Aerobic Fitness", "Strength and Endurance", "Flexibility", "Fitness Testing"]],
+      ["Sports Skills and Tactics", ["Skill Acquisition", "Game Tactics", "Officiating", "Fair Play"]],
+      ["Sports Science Basics", ["Human Movement", "Exercise and Health", "Sports Nutrition", "Injury Prevention"]],
+      ["Health and Safety", ["Warm-Up and Cool-Down", "First Aid", "Personal Safety", "Healthy Lifestyles"]],
+    ],
+  },
+  {
+    name: "Life Skills and Citizenship",
+    strands: [
+      ["Personal Development", ["Self-Awareness", "Goal Setting", "Emotional Intelligence", "Resilience"]],
+      ["Citizenship and Governance", ["Constitution and Rights", "Democracy and Elections", "National Values", "Global Citizenship"]],
+      ["Health and Safety", ["Mental Health", "Substance Abuse Prevention", "Sexual Health", "Emergency Preparedness"]],
+      ["Entrepreneurship and Financial Literacy", ["Entrepreneurial Mindset", "Budgeting and Saving", "Digital Financial Services", "Business Ethics"]],
+      ["Relationships and Ethics", ["Healthy Relationships", "Conflict Resolution", "Integrity", "Social Responsibility"]],
+    ],
+  },
+  {
+    name: "Community Service Learning",
+    strands: [
+      ["Community Engagement", ["Community Needs Assessment", "Stakeholder Mapping", "Civic Participation", "Volunteering"]],
+      ["Service Project Planning", ["Identifying a Project", "Goal Setting", "Resource Mobilisation", "Risk Assessment"]],
+      ["Implementation and Reflection", ["Teamwork and Leadership", "Project Execution", "Monitoring and Evaluation", "Reflective Practice"]],
+      ["Civic Responsibility", ["Social Justice", "Environmental Stewardship", "Advocacy and Awareness", "Ethical Service"]],
+    ],
+  },
+]);
+
+const SENIOR_PATHWAY_SUBJECTS = {
+  STEM: toSeniorAreas([
+    {
+      name: "Biology",
+      strands: [
+        ["Cell Biology and Genetics", ["Cell Structure and Function", "Cell Division", "Mendelian Genetics", "Genetic Engineering"]],
+        ["Human Physiology and Health", ["Transport and Circulation", "Respiration and Excretion", "Nervous and Endocrine Systems", "Immunity and Disease"]],
+        ["Ecology and Environment", ["Ecosystems and Interactions", "Biodiversity and Conservation", "Human Impact on Ecosystems", "Climate Change and Biology"]],
+        ["Evolution and Biodiversity", ["Evidence for Evolution", "Natural Selection", "Classification", "Adaptation"]],
+        ["Biotechnology", ["Microbial Biotechnology", "Plant and Animal Biotechnology", "Ethics of Biotechnology", "Applied Research"]],
+      ],
+    },
+    {
+      name: "Chemistry",
+      strands: [
+        ["Atomic Structure and Bonding", ["Atomic Structure", "Periodicity", "Chemical Bonding", "Stoichiometry"]],
+        ["Periodic Table and Inorganic Chemistry", ["Group Trends", "Transition Metals", "Extraction of Metals", "Inorganic Compounds"]],
+        ["Organic Chemistry", ["Hydrocarbons", "Alcohols and Acids", "Polymers", "Organic Reactions"]],
+        ["Physical Chemistry", ["States of Matter", "Energetics", "Rates of Reaction", "Chemical Equilibrium"]],
+        ["Analytical and Industrial Chemistry", ["Volumetric Analysis", "Qualitative Analysis", "Industrial Processes", "Environmental Chemistry"]],
+      ],
+    },
+    {
+      name: "Physics",
+      strands: [
+        ["Mechanics and Motion", ["Kinematics", "Newton's Laws", "Work, Energy and Power", "Circular and Rotational Motion"]],
+        ["Waves and Optics", ["Wave Properties", "Sound Waves", "Geometric Optics", "Wave Optics"]],
+        ["Electricity and Magnetism", ["Electric Fields and Circuits", "Magnetic Effects", "Electromagnetic Induction", "Electronics"]],
+        ["Thermal Physics", ["Heat and Temperature", "Thermal Expansion", "Gas Laws", "Thermodynamics Basics"]],
+        ["Modern Physics", ["Atomic Structure", "Radioactivity", "Quantum Phenomena", "Nuclear Energy"]],
+      ],
+    },
+    {
+      name: "Advanced Mathematics",
+      strands: [
+        ["Further Algebra and Functions", ["Partial Fractions", "Binomial Expansion", "Logarithms and Exponentials", "Inequalities"]],
+        ["Vectors and Matrices", ["Vector Geometry", "Matrix Operations", "Linear Transformations", "Systems of Equations"]],
+        ["Complex Numbers", ["Algebra of Complex Numbers", "Argand Diagrams", "Roots of Polynomials", "Applications"]],
+        ["Advanced Calculus", ["Rates of Change", "Area Under Curves", "Differential Equations Basics", "Numerical Approximation"]],
+        ["Numerical Methods and Modelling", ["Iterative Methods", "Error Analysis", "Mathematical Modelling", "Computational Problem Solving"]],
+      ],
+    },
+    {
+      name: "Agriculture",
+      strands: [
+        ["Crop Production and Management", ["Soil Preparation", "Crop Husbandry", "Crop Protection", "Harvesting and Storage"]],
+        ["Animal Production", ["Livestock Feeding", "Animal Health", "Breeding and Selection", "Animal Products"]],
+        ["Soil Science and Water Management", ["Soil Fertility", "Irrigation and Drainage", "Water Harvesting", "Conservation Agriculture"]],
+        ["Agricultural Economics and Marketing", ["Farm Records", "Costing and Budgeting", "Marketing Channels", "Agribusiness"]],
+        ["Sustainable Agriculture", ["Organic Farming", "Climate-Smart Agriculture", "Agroforestry", "Food Security"]],
+      ],
+    },
+    {
+      name: "Computer Science",
+      strands: [
+        ["Programming Fundamentals", ["Problem Solving and Algorithms", "Control Structures", "Functions and Data Types", "Object-Oriented Programming"]],
+        ["Data Structures and Algorithms", ["Arrays and Lists", "Stacks and Queues", "Searching and Sorting", "Algorithm Analysis"]],
+        ["Computer Systems and Networking", ["Computer Architecture", "Operating Systems", "Network Protocols", "Network Security"]],
+        ["Databases and Information Systems", ["Data Modelling", "SQL and Database Design", "Web and Mobile Systems", "System Development Life Cycle"]],
+        ["Cybersecurity and Ethics", ["Cyber Threats", "Cryptography Basics", "Digital Ethics", "Privacy and Data Protection"]],
+      ],
+    },
+    {
+      name: "Home Science",
+      strands: [
+        ["Foods and Nutrition", ["Nutrients and Health", "Meal Planning", "Food Preparation", "Food Preservation"]],
+        ["Clothing and Textiles", ["Fibres and Fabrics", "Garment Construction", "Textile Care", "Fashion and Culture"]],
+        ["Home Management and Consumer Education", ["Resource Management", "Housing and Interior Design", "Consumer Rights", "Household Budgeting"]],
+        ["Health and Hygiene", ["Family Health", "Sanitation", "Child Care", "First Aid"]],
+        ["Family and Community Life", ["Family Relationships", "Communication", "Community Resources", "Sustainable Living"]],
+      ],
+    },
+    {
+      name: "Technical Drawing",
+      strands: [
+        ["Drawing Instruments and Standards", ["Drawing Equipment", "Line Work", "Lettering", "Drawing Standards"]],
+        ["Orthographic Projection", ["Plans and Elevations", "First and Third Angle", "Dimensioning", "Sectional Views"]],
+        ["Isometric and Oblique Drawing", ["Isometric Projection", "Oblique Projection", "Circles in Isometric", "Freehand Sketching"]],
+        ["Sections and Development", ["Cross Sections", "Surface Development", "Intersection of Solids", "Conic Sections"]],
+        ["CAD and Architectural Drawing", ["Computer-Aided Drafting", "Building Plans", "Detail Drawings", "Presentation Drawings"]],
+      ],
+    },
+    {
+      name: "Building and Construction",
+      strands: [
+        ["Construction Materials", ["Building Stones", "Cement and Concrete", "Timber and Steel", "Material Testing"]],
+        ["Wall and Floor Construction", ["Setting Out", "Foundations", "Wall Construction", "Floor and Finishes"]],
+        ["Roofing and Formwork", ["Roof Trusses", "Roof Coverings", "Formwork and Shuttering", "Scaffolding"]],
+        ["Plumbing and Sanitary Works", ["Water Supply", "Drainage Systems", "Sanitary Fittings", "Maintenance"]],
+        ["Measurement and Costing", ["Taking Off Quantities", "Bill of Quantities", "Cost Estimation", "Project Planning"]],
+      ],
+    },
+    {
+      name: "Woodwork",
+      strands: [
+        ["Workshop Safety and Tools", ["Workshop Safety", "Hand Tools", "Power Tools", "Tool Maintenance"]],
+        ["Timber Technology", ["Structure of Timber", "Timber Defects", "Seasoning", "Timber Preservation"]],
+        ["Joints and Framing", ["Wood Joints", "Frames and Carcasses", "Doors and Windows", "Roof Framing"]],
+        ["Furniture Making", ["Furniture Design", "Carcase Construction", "Upholstery Basics", "Assembly and Finishing"]],
+        ["Finishing and Project Work", ["Surface Preparation", "Stains and Varnishes", "Project Planning", "Costing and Evaluation"]],
+      ],
+    },
+    {
+      name: "Metalwork",
+      strands: [
+        ["Workshop Technology", ["Safety Practice", "Measuring and Marking Out", "Bench Tools", "Machine Tools"]],
+        ["Benchwork and Fitting", ["Filing", "Sawing", "Drilling", "Tapping and Reaming"]],
+        ["Welding and Fabrication", ["Arc Welding", "Gas Welding", "Brazing and Soldering", "Fabrication Techniques"]],
+        ["Sheet Metal Work", ["Sheet Metal Tools", "Cutting and Bending", "Folding and Seaming", "Riveting"]],
+        ["Machining and Forging", ["Lathe Operations", "Milling Basics", "Forging", "Heat Treatment"]],
+      ],
+    },
+    {
+      name: "Power Mechanics",
+      strands: [
+        ["Engine Systems", ["Engine Construction", "Fuel Systems", "Cooling and Lubrication", "Exhaust Systems"]],
+        ["Transmission and Steering", ["Clutches", "Gearboxes", "Drive Shafts and Axles", "Steering Systems"]],
+        ["Electrical and Ignition Systems", ["Battery and Charging", "Starting Systems", "Ignition Systems", "Lighting Systems"]],
+        ["Vehicle Body and Chassis", ["Chassis Construction", "Suspension Systems", "Braking Systems", "Body Repair Basics"]],
+        ["Workshop Practice and Diagnosis", ["Service Procedures", "Fault Diagnosis", "Preventive Maintenance", "Costing and Records"]],
+      ],
+    },
+    {
+      name: "Aviation Technology",
+      strands: [
+        ["Aviation Safety and Regulations", ["Aviation Law", "Airport Safety", "Human Factors", "Emergency Procedures"]],
+        ["Aerodynamics and Flight Principles", ["Principles of Flight", "Aircraft Stability and Control", "Flight Performance", "Meteorology"]],
+        ["Aircraft Power Plants", ["Piston Engines", "Turbine Engines", "Propellers", "Engine Maintenance"]],
+        ["Aircraft Systems and Instruments", ["Hydraulic and Pneumatic Systems", "Electrical Systems", "Flight Instruments", "Navigation Basics"]],
+        ["Workshop Practice and Inspection", ["Aircraft Materials", "Hand Tools", "Inspection Procedures", "Maintenance Records"]],
+      ],
+    },
+  ]),
+
+  SOCIAL_SCIENCES: toSeniorAreas([
+    {
+      name: "Geography",
+      strands: [
+        ["Physical Geography", ["Earth's Structure", "Weather and Climate", "Geomorphology", "Hydrology"]],
+        ["Human Geography", ["Population Studies", "Settlement Patterns", "Economic Activities", "Urbanisation"]],
+        ["Regional Geography", ["Kenya and East Africa", "Africa", "World Regions", "Regional Development"]],
+        ["Map Work and Fieldwork", ["Map Reading", "Statistical Mapping", "Fieldwork Methods", "Geographical Inquiry"]],
+        ["Environmental Management", ["Conservation", "Disaster Management", "Sustainable Development", "Geographic Information Systems"]],
+      ],
+    },
+    {
+      name: "History",
+      strands: [
+        ["African History", ["Early Societies", "Colonialism in Africa", "Nationalism and Independence", "Post-Independence Africa"]],
+        ["World History", ["Ancient Civilisations", "Industrial Revolution", "World Wars", "Contemporary World"]],
+        ["Kenyan History", ["Pre-Colonial Kenya", "Colonial Administration", "Struggle for Independence", "Kenya Since Independence"]],
+        ["Historical Sources and Methods", ["Primary and Secondary Sources", "Oral Tradition", "Archaeology", "Historical Writing"]],
+        ["Contemporary Issues", ["Globalisation", "Human Rights", "Regional Cooperation", "Technology and Society"]],
+      ],
+    },
+    {
+      name: "Economics",
+      strands: [
+        ["Microeconomics", ["Demand and Supply", "Elasticity", "Consumer Theory", "Market Structures"]],
+        ["Macroeconomics", ["National Income", "Inflation and Unemployment", "Fiscal Policy", "Monetary Policy"]],
+        ["Development Economics", ["Growth and Development", "Poverty and Inequality", "Human Capital", "Sustainable Development"]],
+        ["International Economics", ["International Trade", "Balance of Payments", "Exchange Rates", "Regional Integration"]],
+        ["Economic Data and Analysis", ["Economic Indicators", "Data Interpretation", "Economic Planning", "Research and Modelling"]],
+      ],
+    },
+    {
+      name: "Business Studies",
+      strands: [
+        ["Business Foundations", ["Forms of Business Ownership", "Business Environment", "Business Ethics", "Social Responsibility"]],
+        ["Accounting", ["Double Entry", "Financial Statements", "Cost Accounting", "Analysis of Accounts"]],
+        ["Marketing and Sales", ["Market Research", "Product and Pricing", "Promotion and Distribution", "Digital Marketing"]],
+        ["Finance and Banking", ["Sources of Finance", "Banking Services", "Investment", "Risk Management"]],
+        ["Entrepreneurship", ["Business Planning", "Innovation", "Business Law", "Starting a Venture"]],
+      ],
+    },
+    {
+      name: "Literature in English",
+      strands: [
+        ["Prose and Fiction", ["Novel Analysis", "Short Stories", "Character and Theme", "Narrative Techniques"]],
+        ["Poetry", ["Poetic Devices", "Themes and Tone", "Form and Structure", "Poetry Appreciation"]],
+        ["Drama", ["Dramatic Techniques", "Characterisation", "Plot and Conflict", "Performance and Staging"]],
+        ["Oral Literature", ["Folktales", "Proverbs and Riddles", "Oral Poetry", "Cultural Context"]],
+        ["Literary Appreciation and Criticism", ["Critical Perspectives", "Comparative Literature", "Essay Writing", "Research in Literature"]],
+      ],
+    },
+    {
+      name: "Fasihi ya Kiswahili",
+      strands: [
+        ["Nadharia za Fasihi", ["Dhana ya Fasihi", "Fasihi na Jamii", "Mihimili ya Uchambuzi", "Uhakiki wa Kisasa"]],
+        ["Riwaya", ["Dhamira na Maudhui", "Wahusika", "Fani na Miundo", "Uchambuzi wa Riwaya"]],
+        ["Tamthilia", ["Mfumo wa Tamthilia", "Migogoro", "Wahusika", "Uigizaji na Uongozaji"]],
+        ["Ushairi", ["Mizani na Vina", "Lugha ya Kushairi", "Maudhui ya Ushairi", "Uchambuzi wa Mashairi"]],
+        ["Hadithi Fupi na Fasihi Simulizi", ["Hadithi Fupi", "Ngano", "Methali na Vitendawili", "Fasihi Simulizi katika Jamii"]],
+      ],
+    },
+    {
+      name: "Religious Studies",
+      strands: [
+        ["Christian Religious Education", ["Scripture Studies", "Christian Ethics", "Church History", "Contemporary Issues"]],
+        ["Islamic Religious Education", ["Quran and Hadith", "Islamic Jurisprudence", "Islamic History", "Muslim Ethics"]],
+        ["Hindu Religious Education", ["Hindu Scriptures", "Hindu Philosophy", "Hindu Ethics", "Contemporary Issues"]],
+        ["Comparative Religion", ["Major World Religions", "Interfaith Dialogue", "Religious Tolerance", "Religion and Society"]],
+      ],
+    },
+    {
+      name: "French",
+      strands: [
+        ["Listening and Speaking", ["Pronunciation", "Everyday Conversation", "Listening Comprehension", "Oral Presentation"]],
+        ["Reading and Comprehension", ["Reading Aloud", "Vocabulary Building", "Comprehension Strategies", "Francophone Texts"]],
+        ["Writing", ["Sentence Construction", "Guided Writing", "Creative Writing", "Formal Correspondence"]],
+        ["Grammar and Vocabulary", ["Verbs and Tenses", "Grammar Structures", "Word Formation", "Idiomatic Expressions"]],
+        ["Francophone Culture", ["French-Speaking Countries", "Customs and Traditions", "Literature and Media", "Cultural Comparisons"]],
+      ],
+    },
+    {
+      name: "Arabic",
+      strands: [
+        ["Listening and Speaking", ["Pronunciation", "Everyday Conversation", "Listening Comprehension", "Oral Presentation"]],
+        ["Reading and Comprehension", ["Reading Aloud", "Vocabulary Building", "Comprehension Strategies", "Arabic Texts"]],
+        ["Writing", ["Arabic Script", "Sentence Construction", "Guided Writing", "Creative Writing"]],
+        ["Grammar", ["Nouns and Verbs", "Sentence Structure", "Tenses", "Morphology and Syntax"]],
+        ["Arabic Culture and Literature", ["Arab World", "Customs and Traditions", "Literature and Media", "Cultural Comparisons"]],
+      ],
+    },
+  ]),
+
+  ARTS_SPORTS_SCIENCE: toSeniorAreas([
+    {
+      name: "Sports Science",
+      strands: [
+        ["Human Anatomy and Physiology", ["Skeletal and Muscular Systems", "Cardiovascular System", "Respiratory System", "Energy Systems"]],
+        ["Exercise Physiology", ["Fitness Components", "Training Principles", "Recovery and Adaptation", "Exercise Testing"]],
+        ["Sports Biomechanics", ["Motion Analysis", "Force and Levers", "Technique Analysis", "Equipment and Technology"]],
+        ["Sports Psychology", ["Motivation", "Mental Skills", "Team Dynamics", "Performance Under Pressure"]],
+        ["Sports Nutrition and First Aid", ["Athlete Nutrition", "Hydration", "Injury Management", "Emergency Response"]],
+        ["Sports Management", ["Event Organisation", "Sports Marketing", "Coaching and Officiating", "Sports Ethics"]],
+      ],
+    },
+    {
+      name: "Music",
+      strands: [
+        ["Music Theory and Rudiments", ["Notation", "Scales and Intervals", "Chords and Harmony", "Rhythm and Meter"]],
+        ["Instrument Performance", ["Keyboard Skills", "String Instruments", "Wind Instruments", "Ensemble Playing"]],
+        ["Vocal Performance", ["Vocal Technique", "Choral Singing", "Repertoire", "Performance Skills"]],
+        ["African and World Music", ["African Traditional Music", "Kenyan Folk Music", "Western Music History", "World Music Traditions"]],
+        ["Music Technology and Composition", ["Composition", "Arrangement", "Digital Audio Workstations", "Recording and Production"]],
+      ],
+    },
+    {
+      name: "Dance",
+      strands: [
+        ["Dance Techniques", ["Contemporary Dance", "African Dance", "Classical Dance", "Body Conditioning"]],
+        ["Choreography", ["Movement Composition", "Spatial Design", "Music and Rhythm", "Group Choreography"]],
+        ["Dance History and Appreciation", ["Dance in Society", "Kenyan Dance Traditions", "World Dance Forms", "Dance Criticism"]],
+        ["Healthy Dance Practice", ["Warm-Up and Cool-Down", "Injury Prevention", "Nutrition and Rest", "Body Awareness"]],
+        ["Performance and Production", ["Stage Performance", "Costume and Set", "Lighting and Sound", "Portfolio and Showcase"]],
+      ],
+    },
+    {
+      name: "Drama and Film",
+      strands: [
+        ["Acting and Performance", ["Voice and Speech", "Movement", "Character Development", "Improvisation"]],
+        ["Scriptwriting for Stage and Screen", ["Story Structure", "Dialogue", "Adaptation", "Script Editing"]],
+        ["Film Production and Editing", ["Cinematography", "Sound Recording", "Editing", "Production Management"]],
+        ["Theatre History and Appreciation", ["African Theatre", "World Theatre", "Kenyan Film", "Critical Appreciation"]],
+        ["Directing and Stagecraft", ["Directing", "Set Design", "Lighting and Sound", "Stage Management"]],
+      ],
+    },
+    {
+      name: "Fine Art",
+      strands: [
+        ["Drawing", ["Observational Drawing", "Perspective", "Life Drawing", "Experimental Drawing"]],
+        ["Painting", ["Colour Theory", "Painting Techniques", "Watercolour and Acrylics", "Mixed Media"]],
+        ["Sculpture and Ceramics", ["Clay Work", "Carving", "Construction", "Glazing and Finishing"]],
+        ["Printmaking", ["Relief Printing", "Screen Printing", "Monoprinting", "Print Portfolios"]],
+        ["Art History and Appreciation", ["African Art", "World Art Movements", "Art Criticism", "Curating and Exhibition"]],
+        ["Portfolio Development", ["Sketchbook Practice", "Theme Development", "Artist Statement", "Exhibition Presentation"]],
+      ],
+    },
+    {
+      name: "Graphic Design",
+      strands: [
+        ["Design Principles and Typography", ["Elements of Design", "Layout and Composition", "Typography", "Colour in Design"]],
+        ["Digital Illustration", ["Vector Graphics", "Raster Graphics", "Character and Icon Design", "Visual Storytelling"]],
+        ["Branding and Advertising", ["Brand Identity", "Logo Design", "Advertising Campaigns", "Packaging Design"]],
+        ["Web and User Interface Design", ["User Experience Basics", "Wireframing", "Interface Design", "Responsive Design"]],
+        ["Print Production", ["Prepress", "Print Processes", "Portfolio Preparation", "Client Presentation"]],
+      ],
+    },
+    {
+      name: "Photography",
+      strands: [
+        ["Camera Operation and Optics", ["Camera Types", "Exposure", "Lenses and Focal Length", "Focus and Depth of Field"]],
+        ["Composition and Lighting", ["Framing and Composition", "Natural Light", "Studio Lighting", "Colour and Tone"]],
+        ["Photographic Editing", ["Image Management", "Basic Retouching", "Colour Grading", "Ethical Editing"]],
+        ["Documentary and Studio Photography", ["Photojournalism", "Portrait Photography", "Product and Fashion", "Event Photography"]],
+        ["Visual Storytelling and Ethics", ["Photo Essays", "Visual Narrative", "Consent and Copyright", "Portfolio and Exhibition"]],
+      ],
+    },
+    {
+      name: "Fashion Design",
+      strands: [
+        ["Design and Sketching", ["Fashion Illustration", "Technical Drawing", "Design Research", "Colour and Trend"]],
+        ["Garment Construction", ["Sewing Techniques", "Garment Assembly", "Fitting and Alteration", "Quality Finishing"]],
+        ["Textiles and Fibres", ["Natural Fibres", "Synthetic Fibres", "Fabric Properties", "Sustainable Textiles"]],
+        ["Pattern Making", ["Body Measurements", "Basic Blocks", "Pattern Drafting", "Pattern Grading"]],
+        ["Fashion Business", ["Costing and Pricing", "Branding and Marketing", "Fashion Showcase", "Entrepreneurship"]],
+      ],
+    },
+  ]),
+};
+
+const SENIOR_GRADES = ["10", "11", "12"];
+
+const SENIOR_CURRICULUM = SENIOR_GRADES.flatMap((grade) => [
+  ...SENIOR_CORE_SUBJECTS.map((area) => ({ ...area, grade, pathway: null })),
+  ...Object.entries(SENIOR_PATHWAY_SUBJECTS).flatMap(([pathway, areas]) =>
+    areas.map((area) => ({ ...area, grade, pathway }))
+  ),
+]);
+
+const canonicalAreaName = (grade, name) => {
+  if (name === "Kiswahili") return "Kiswahili / KSL";
+  if (["7", "8", "9"].includes(grade)) {
+    if (name === "Pre-Technical and Pre-Career Education") return "Pre-Technical Studies";
+    if (name === "Agriculture and Nutrition") return "Agriculture & Nutrition";
+    if (name === "Creative Arts and Sports") return "Creative Arts & Sports";
+  }
+  return name;
+};
+
+export const CBC_LEGACY_NAME_ALIASES = {
+  "Kiswahili / KSL": ["Kiswahili"],
+  "Pre-Technical Studies": ["Pre-Technical and Pre-Career Education"],
+};
+
+export const CBC_CURRICULUM = [
+  ...PRE_PRIMARY_CURRICULUM,
+  ...LOWER_PRIMARY_CURRICULUM,
+  ...UPPER_AND_JUNIOR_CURRICULUM,
+  ...SENIOR_CURRICULUM,
+].map((area) => {
+  const grade = normalizeGrade(area.grade);
+  const level = bandForGrade(grade)?.key ?? null;
+  return {
+    ...area,
+    name: canonicalAreaName(grade, area.name),
+    grade,
+    level,
+    pathway: level === "SENIOR_SCHOOL" ? normalizePathway(area.pathway) : null,
+  };
+});

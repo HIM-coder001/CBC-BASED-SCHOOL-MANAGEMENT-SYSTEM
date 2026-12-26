@@ -148,10 +148,11 @@ model Teacher {
 }
 
 model Class {
-  id     Int    @id @default(autoincrement())
-  name   String
-  grade  String
-  stream String
+  id      Int     @id @default(autoincrement())
+  name    String
+  grade   String
+  stream  String
+  pathway String?
 
   schoolId Int   
   school   School @relation(fields: [schoolId], references: [id])
@@ -168,9 +169,11 @@ model Class {
 }
 
 model LearningArea {
-  id     Int    @id @default(autoincrement())
-  name   String
-  grade  String
+  id      Int     @id @default(autoincrement())
+  name    String
+  grade   String
+  level   String?
+  pathway String?
 
   strands      Strand[]
   competencies Competency[]

@@ -1,53 +1,15 @@
 import { PrismaClient } from "@prisma/client";
-import { CBC_CURRICULUM } from "./src/data/cbcCurriculum.js";
+import { syncCurriculumCatalog } from "./src/utils/cbcCatalog.js";
 
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log("Seeding CBC curriculum (idempotent)...\n");
+  console.log("Seeding CBC curriculum (idempotent, Pre-Primary to Senior School)...\n");
 
-  let areasAdded = 0;
-  let strandsAdded = 0;
-  let subStrandsAdded = 0;
-
-  for (const area of CBC_CURRICULUM) {
-    let learningArea = await prisma.learningArea.findFirst({
-      where: { name: area.name, grade: area.grade },
-    });
-    if (!learningArea) {
-      learningArea = await prisma.learningArea.create({
-        data: { name: area.name, grade: area.grade },
-      });
-      areasAdded += 1;
-    }
-
-    for (const strand of area.strands) {
-      let existingStrand = await prisma.strand.findFirst({
-        where: { name: strand.name, learningAreaId: learningArea.id },
-      });
-      if (!existingStrand) {
-        existingStrand = await prisma.strand.create({
-          data: { name: strand.name, learningAreaId: learningArea.id },
-        });
-        strandsAdded += 1;
-      }
-
-      for (const subStrandName of strand.subStrands) {
-        const existingSubStrand = await prisma.subStrand.findFirst({
-          where: { name: subStrandName, strandId: existingStrand.id },
-        });
-        if (!existingSubStrand) {
-          await prisma.subStrand.create({
-            data: { name: subStrandName, strandId: existingStrand.id },
-          });
-          subStrandsAdded += 1;
-        }
-      }
-    }
-  }
+  const summary = await syncCurriculumCatalog(prisma);
 
   console.log(
-    `CBC curriculum ready (${areasAdded} learning areas, ${strandsAdded} strands, ${subStrandsAdded} sub-strands added).`
+    `CBC curriculum ready (${summary.areasAdded} learning areas, ${summary.strandsAdded} strands, ${summary.subStrandsAdded} sub-strands added; ${summary.areasUpdated} areas updated; ${summary.totalAreas} total areas).`
   );
 }
 
