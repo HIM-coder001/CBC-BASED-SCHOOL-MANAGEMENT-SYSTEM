@@ -112,6 +112,7 @@ export const schemas = {
     fullName: z.string().min(2, "Full name is required").trim(),
     email,
     password,
+    planCode: z.enum(["MSINGI", "SHULE", "TAASISI"]).optional(),
   }).refine((value) => value.schoolEmail !== value.email, {
     message: "School email and administrator email must be different",
   }),

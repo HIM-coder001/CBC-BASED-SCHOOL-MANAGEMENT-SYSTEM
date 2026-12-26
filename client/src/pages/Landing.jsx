@@ -65,6 +65,7 @@ const ROLES = {
 /* ── PRICING ───────────────────────────────────────────────────────────── */
 const PRICING = [
   {
+    code: 'MSINGI',
     name: 'Msingi',
     price: 'KES 12,000',
     period: '/term',
@@ -77,10 +78,11 @@ const PRICING = [
       'Excel imports & basic analytics',
       'Email support',
     ],
-    cta: 'Start 14-day Shule trial',
+    cta: 'Start 14-day Msingi trial',
     highlight: false,
   },
   {
+    code: 'SHULE',
     name: 'Shule',
     price: 'KES 28,000',
     period: '/term',
@@ -99,6 +101,7 @@ const PRICING = [
     highlight: true,
   },
   {
+    code: 'TAASISI',
     name: 'Taasisi',
     price: 'KES 55,000',
     period: '/term',
@@ -122,7 +125,7 @@ const PRICING = [
 const FAQ = [
   { q: 'How long does it take to set up EDU LINK for my school?',       a: 'Setup is guided: add your school details and academic term dates, then import students, teachers, classes, and parents from Excel or enter them manually. No technical skills are required.' },
   { q: "Is EDU LINK aligned with Kenya's CBC curriculum?", a: 'Yes, built from the ground up for CBC. All learning areas and the eight-level KJSEA EE1–BE2 grading scale are built in.' },
-  { q: 'How does subscription billing work?', a: "EDU LINK is billed per school term in Kenyan shillings, aligned to your school's actual academic term dates. Choose Msingi (KES 12,000/term, up to 250 learners), Shule (KES 28,000/term, up to 800 learners), or Taasisi (KES 55,000/term, 800+ learners and multi-campus). Every new school starts with a 14-day Shule trial, and renewing early extends your existing coverage." },
+  { q: 'How does subscription billing work?', a: "EDU LINK is billed per school term in Kenyan shillings, aligned to your school's actual academic term dates. Choose Msingi (KES 12,000/term, up to 250 learners), Shule (KES 28,000/term, up to 800 learners), or Taasisi (KES 55,000/term, 800+ learners and multi-campus). Every new school starts with a 14-day free trial on its chosen plan, and renewing early extends your existing coverage." },
   { q: 'What happens when my subscription expires?', a: 'You get a 7-day read-only grace period where you can view your data but cannot make changes. After that, access to the school workspace is locked until you recharge. Administrators can still sign in to pay and restore access immediately.' },
   { q: 'Can I add more students than my plan allows?', a: 'No. Each plan has a learner cap (250 for Msingi, 800 for Shule, and no cap for Taasisi). Adding or importing students beyond the cap is blocked until you upgrade. Your existing learner records are always retained.' },
   { q: 'Can parents pay fees directly through EDU LINK?',                a: 'Yes, on the Shule and Taasisi plans. Parents pay via M-Pesa STK Push (prompt sent to their phone) or Paybill, and payments reconcile automatically with the invoicing module. Msingi supports manual fee records, statements and payment history.' },
@@ -245,7 +248,7 @@ export default function Landing() {
               <div className="flex flex-col sm:flex-row gap-3 mb-10">
                 <Link to="/register"
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold transition-all shadow-lg shadow-brand-200">
-                  Start 14-day Shule trial <ArrowRight className="w-4 h-4" />
+                  Start 14-day free trial <ArrowRight className="w-4 h-4" />
                 </Link>
                 <a href="#pricing"
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-semibold border border-slate-200 transition-all">
@@ -255,7 +258,7 @@ export default function Landing() {
 
               {/* Trust row */}
               <div className="flex flex-wrap items-center gap-5 text-xs text-slate-500">
-                {['14-day Shule trial', 'Termly KES billing', 'M-Pesa fee collection', 'CBC-aligned report cards'].map(t => (
+                {['14-day free trial', 'Termly KES billing', 'M-Pesa fee collection', 'CBC-aligned report cards'].map(t => (
                   <span key={t} className="flex items-center gap-1.5">
                     <CheckCircle className="w-3.5 h-3.5 text-brand-500 shrink-0" />{t}
                   </span>
@@ -615,11 +618,11 @@ export default function Landing() {
             <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-3">
               Simple termly pricing in Kenyan <br className="hidden sm:block" />shillings
             </h2>
-            <p className="text-slate-500">One price per school, per term — aligned to your actual academic term dates. Every new school starts with a 14-day Shule trial.</p>
+            <p className="text-slate-500">One price per school, per term — aligned to your actual academic term dates. Every new school starts with a 14-day free trial.</p>
           </div>
 
           <div className="grid md:grid-cols-3 gap-6">
-            {PRICING.map(({ name, price, period, desc, features, cta, highlight, contact }) => {
+            {PRICING.map(({ code, name, price, period, desc, features, cta, highlight, contact }) => {
               const ctaClass = `w-full py-2.5 rounded-xl font-semibold text-sm text-center transition-all block ${highlight
                 ? 'bg-white text-brand-700 hover:bg-brand-50'
                 : 'bg-brand-600 text-white hover:bg-brand-700'}`
@@ -650,7 +653,7 @@ export default function Landing() {
                 {contact ? (
                   <a href="mailto:hello@edulink.ke?subject=EDU%20LINK%20Taasisi%20plan" className={ctaClass}>{cta}</a>
                 ) : (
-                  <Link to="/register" className={ctaClass}>{cta}</Link>
+                  <Link to={`/register?plan=${code}`} className={ctaClass}>{cta}</Link>
                 )}
               </div>
               )
@@ -661,7 +664,7 @@ export default function Landing() {
             {[
               { title: 'Billed per term in KES', text: "Prices are per school, per term in Kenyan shillings, aligned to your school's academic term dates." },
               { title: '7-day read-only grace period', text: 'If a subscription is not renewed, the workspace becomes read-only for 7 days before access is locked. Administrators can still sign in to renew.' },
-              { title: 'Trial & M-Pesa', text: 'Every new school starts with a 14-day Shule trial. M-Pesa fee collection is available on Shule and Taasisi; Msingi supports manual fee records.' },
+              { title: 'Trial & M-Pesa', text: 'Every new school starts with a 14-day free trial on its chosen plan. M-Pesa fee collection is available on Shule and Taasisi; Msingi supports manual fee records.' },
             ].map(({ title, text }) => (
               <div key={title} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                 <p className="text-sm font-semibold text-slate-800">{title}</p>
@@ -721,7 +724,7 @@ export default function Landing() {
           </p>
           <Link to="/register"
             className="inline-flex items-center gap-2 px-8 py-4 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-base transition-all shadow-xl shadow-brand-900/40 hover:-translate-y-0.5">
-            Start 14-day Shule trial <ArrowRight className="w-4 h-4" />
+            Start 14-day free trial <ArrowRight className="w-4 h-4" />
           </Link>
           <p className="mt-4 text-xs text-slate-500">Termly billing in KES, aligned to your school&apos;s academic term dates.</p>
         </div>

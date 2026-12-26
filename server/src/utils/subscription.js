@@ -9,8 +9,8 @@ const maxDate = (...dates) => dates.filter(Boolean).reduce((latest, date) => (da
 
 export const getPlan = (code) => PLANS[code] ?? PLANS[DEFAULT_PLAN];
 
-export const buildTrialSubscription = (now = new Date()) => ({
-  plan: TRIAL_PLAN,
+export const buildTrialSubscription = (now = new Date(), plan = TRIAL_PLAN) => ({
+  plan: PLANS[plan] ? plan : TRIAL_PLAN,
   trialEndsAt: addDays(now, TRIAL_DAYS),
   periodStart: null,
   periodEnd: null,

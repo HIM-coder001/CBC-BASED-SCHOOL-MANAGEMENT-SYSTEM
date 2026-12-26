@@ -44,6 +44,7 @@ export const registerSchool = async (req, res) => {
       fullName,
       email,
       password,
+      planCode,
     } = req.body;
 
     const existingUser = await prisma.user.findUnique({ where: { email } });
@@ -76,7 +77,7 @@ export const registerSchool = async (req, res) => {
       });
 
       await tx.schoolSubscription.create({
-        data: { schoolId: school.id, ...buildTrialSubscription() },
+        data: { schoolId: school.id, ...buildTrialSubscription(new Date(), planCode) },
       });
 
       const user = await tx.user.create({

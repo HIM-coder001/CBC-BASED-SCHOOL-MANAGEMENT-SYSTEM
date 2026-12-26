@@ -962,6 +962,59 @@ test("missing session cookies return clean 401s for /me and /refresh", async () 
   assert.equal(refresh.status, 401);
 });
 
+test("school registration starts a trial on the selected plan", async () => {
+  handlers.set("user.findUnique", () => null);
+  handlers.set("school.findUnique", () => null);
+  handlers.set("school.create", (args) => ({ id: 77, ...args.data }));
+  handlers.set("schoolSettings.create", (args) => args.data);
+  handlers.set("schoolSubscription.create", (args) => args.data);
+  handlers.set("user.create", (args) => ({
+    id: 88,
+    fullName: args.data.fullName,
+    email: args.data.email,
+    role: "ADMIN",
+    schoolId: 77,
+  }));
+  handlers.set("refreshToken.create", (args) => ({ id: 1, ...args.data }));
+
+  const res = await api("/api/v1/auth/register-school", {
+    method: "POST",
+    body: {
+      schoolName: "Mwangaza Academy",
+      subdomain: "mwangaza",
+      county: "Nairobi",
+      fullName: "Jane Admin",
+      email: "jane@mwangaza.test",
+      password: "StrongPass123",
+      planCode: "MSINGI",
+    },
+  });
+
+  assert.equal(res.status, 200);
+  const subscription = callsFor("schoolSubscription", "create")[0].args.data;
+  assert.equal(subscription.plan, "MSINGI");
+  assert.ok(subscription.trialEndsAt instanceof Date);
+  assert.ok(subscription.trialEndsAt > new Date());
+});
+
+test("school registration rejects an unknown plan", async () => {
+  const res = await api("/api/v1/auth/register-school", {
+    method: "POST",
+    body: {
+      schoolName: "Mwangaza Academy",
+      subdomain: "mwangaza",
+      county: "Nairobi",
+      fullName: "Jane Admin",
+      email: "jane@mwangaza.test",
+      password: "StrongPass123",
+      planCode: "UNKNOWN",
+    },
+  });
+
+  assert.equal(res.status, 400);
+  assert.equal(callsFor("schoolSubscription", "create").length, 0);
+});
+
 test("admins can delete an unused academic year with its terms", async () => {
   handlers.set("academicYear.findUnique", () => ({
     id: 3,

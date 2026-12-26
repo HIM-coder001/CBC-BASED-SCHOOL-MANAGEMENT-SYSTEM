@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { authAPI } from '../api'
 import { useAuthStore } from '../store'
 import EduLinkLogo from '../components/EduLinkLogo'
-import { ArrowLeft, Eye, EyeOff, Loader2 } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react'
 
 const EMPTY_FORM = {
   schoolName: '',
@@ -17,7 +17,38 @@ const EMPTY_FORM = {
   confirmPassword: '',
 }
 
+const PLAN_OPTIONS = [
+  {
+    code: 'MSINGI',
+    name: 'Msingi',
+    price: 12000,
+    tagline: 'Core CBC operations for smaller schools',
+    capLabel: 'Up to 250 learners',
+  },
+  {
+    code: 'SHULE',
+    name: 'Shule',
+    price: 28000,
+    tagline: 'Full operations for growing schools',
+    capLabel: 'Up to 800 learners',
+  },
+  {
+    code: 'TAASISI',
+    name: 'Taasisi',
+    price: 55000,
+    tagline: 'Multi-campus groups and large institutions',
+    capLabel: '800+ learners / multi-campus',
+  },
+]
+
+const money = (value) => `KES ${Number(value).toLocaleString('en-KE')}`
+
 export default function Register() {
+  const [searchParams] = useSearchParams()
+  const requestedPlan = String(searchParams.get('plan') ?? '').toUpperCase()
+  const [planCode, setPlanCode] = useState(() => (
+    PLAN_OPTIONS.some((plan) => plan.code === requestedPlan) ? requestedPlan : 'SHULE'
+  ))
   const [form, setForm] = useState(EMPTY_FORM)
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
@@ -70,6 +101,7 @@ export default function Register() {
         fullName: form.fullName,
         email: form.email,
         password: form.password,
+        planCode,
       })
       login(data.data.user, data.data.token)
       navigate('/billing')
@@ -95,7 +127,7 @@ export default function Register() {
             <p className="text-brand-300 text-xs font-semibold uppercase tracking-wider">New school setup</p>
             <h1 className="text-3xl font-bold mt-3 leading-tight">Create your EDU LINK school</h1>
             <p className="text-slate-400 mt-4 text-sm leading-relaxed">
-              Set up a separate workspace for your school and your first administrator account. Every new school starts with a <strong className="text-white">14-day Shule trial</strong>, then simple termly KES plans.
+              Set up a separate workspace for your school and your first administrator account. Every new school starts with a <strong className="text-white">14-day free trial</strong> on the plan you choose, then simple termly KES plans.
             </p>
             <ul className="mt-8 space-y-4 text-sm text-slate-300">
               {['CBC assessments and report cards', 'Students, teachers, and parent access', 'Termly plans from KES 12,000', 'M-Pesa fee collection on Shule and Taasisi'].map((item) => (
@@ -141,6 +173,46 @@ export default function Register() {
                   <input type="email" className="input-field" value={form.schoolEmail} onChange={update('schoolEmail')} />
                 </div>
               </div>
+            </section>
+
+            <section className="border-t border-surface-200 pt-6">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">Choose your plan</h2>
+                  <p className="text-sm text-slate-500 mt-0.5">Start with a 14-day free trial on the plan you pick. Pay termly after your trial.</p>
+                </div>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-brand-50 text-brand-700">14 days free</span>
+              </div>
+              <div className="grid sm:grid-cols-3 gap-3 mt-4">
+                {PLAN_OPTIONS.map((plan) => {
+                  const selected = planCode === plan.code
+                  return (
+                    <button
+                      key={plan.code}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setPlanCode(plan.code)}
+                      className={`rounded-xl border p-4 text-left transition-all flex flex-col ${
+                        selected
+                          ? 'border-brand-500 ring-2 ring-brand-100 bg-brand-50/40'
+                          : 'border-surface-200 bg-white hover:border-brand-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-sm text-slate-900">{plan.name}</span>
+                        {selected && <CheckCircle2 className="w-4 h-4 text-brand-600 shrink-0" />}
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1 flex-1">{plan.tagline}</p>
+                      <p className="mt-3 text-base font-extrabold text-slate-900">
+                        {money(plan.price)}
+                        <span className="text-xs font-normal text-slate-400"> / term</span>
+                      </p>
+                      <p className="text-[11px] font-medium text-brand-600 mt-0.5">{plan.capLabel}</p>
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="text-xs text-slate-400 mt-3">You can change plans or pay in Billing after setup. Trial features match the plan you select.</p>
             </section>
 
             <section className="border-t border-surface-200 pt-6">
