@@ -13,9 +13,19 @@ import {
 } from '../components/directory'
 import { classAPI, apiErrorMessage } from '../api'
 import { notifySuccess, notifyError } from '../utils/toast'
+import {
+  CBC_FORM_GRADES,
+  SENIOR_PATHWAYS,
+  gradeBand,
+  gradeKey,
+  gradeRank,
+  isSeniorGrade,
+  normalizePathway,
+  pathwayLabel,
+} from '../utils/cbc'
 import { Plus, Edit2, Trash2, School, Eye, Users, GraduationCap } from 'lucide-react'
 
-const EMPTY = { name: '', grade: '', stream: '' }
+const EMPTY = { name: '', grade: '', stream: '', pathway: '' }
 const PAGE_SIZE = 12
 const ICON_ACTION = 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors'
 
@@ -60,9 +70,22 @@ export default function Classes() {
 
   const gradeOptions = useMemo(() => {
     const unique = [...new Set(classes.map(c => String(c.grade ?? '').trim()).filter(Boolean))]
-    unique.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    unique.sort((a, b) => gradeRank(a) - gradeRank(b) || a.localeCompare(b, undefined, { numeric: true }))
     return unique.map(grade => ({ value: grade, label: formatGrade(grade) }))
   }, [classes])
+
+  const gradeFormOptions = useMemo(() => {
+    const current = String(form.grade ?? '').trim()
+    const values = [...CBC_FORM_GRADES]
+    if (current && !values.includes(current)) {
+      const currentKey = gradeKey(current)
+      return [current, ...values.filter(value => gradeKey(value) !== currentKey)]
+        .map(value => ({ value, label: formatGrade(value) }))
+    }
+    return values.map(value => ({ value, label: formatGrade(value) }))
+  }, [form.grade])
+
+  const formBand = gradeBand(form.grade)
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -72,7 +95,9 @@ export default function Classes() {
       const haystack = [
         cls.name,
         cls.grade,
+        formatGrade(cls.grade),
         cls.stream,
+        pathwayLabel(cls.pathway),
         ...(cls.teachers ?? []).map(t => t.fullName),
       ].filter(Boolean).join(' ').toLowerCase()
       return haystack.includes(q)
@@ -118,7 +143,12 @@ export default function Classes() {
     setModalError('')
     if (cls) {
       setEditingId(cls.id)
-      setForm({ name: cls.name ?? '', grade: cls.grade ?? '', stream: cls.stream ?? '' })
+      setForm({
+        name: cls.name ?? '',
+        grade: cls.grade ?? '',
+        stream: cls.stream ?? '',
+        pathway: normalizePathway(cls.pathway) ?? '',
+      })
     } else {
       setEditingId(null)
       setForm(EMPTY)
@@ -133,6 +163,7 @@ export default function Classes() {
       name: form.name.trim(),
       grade: form.grade.trim(),
       stream: form.stream.trim(),
+      pathway: isSeniorGrade(form.grade) ? (normalizePathway(form.pathway) ?? null) : null,
     }
     if (!payload.name || !payload.grade) {
       setModalError('Class name and grade are required.')
@@ -265,7 +296,7 @@ export default function Classes() {
                   <thead>
                     <tr>
                       <th>Class</th>
-                      <th>Grade</th>
+                      <th>Grade / Pathway</th>
                       <th>Stream</th>
                       <th>Learners</th>
                       <th>Class Teacher(s)</th>
@@ -291,7 +322,12 @@ export default function Classes() {
                               </div>
                             </div>
                           </td>
-                          <td><Badge variant="brand">{formatGrade(cls.grade)}</Badge></td>
+                          <td>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge variant="brand">{formatGrade(cls.grade)}</Badge>
+                              {cls.pathway && <Badge variant="purple">{pathwayLabel(cls.pathway)}</Badge>}
+                            </div>
+                          </td>
                           <td className="text-slate-500">{cls.stream || <span className="italic text-slate-300">—</span>}</td>
                           <td>
                             <span className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700">
@@ -339,12 +375,13 @@ export default function Classes() {
                         <div className="min-w-0 flex-1">
                           <p className="truncate font-semibold text-slate-800">{cls.name}</p>
                           <p className="truncate text-xs text-slate-500">
-                            {formatGrade(cls.grade)}{cls.stream ? ` · Stream ${cls.stream}` : ''}
+                            {formatGrade(cls.grade)}{cls.pathway ? ` · ${pathwayLabel(cls.pathway)}` : ''}{cls.stream ? ` · Stream ${cls.stream}` : ''}
                           </p>
                         </div>
                         {renderActions(cls)}
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-2 pl-[3.25rem]">
+                        {cls.pathway && <Badge variant="purple">{pathwayLabel(cls.pathway)}</Badge>}
                         <Badge variant="gray">
                           <Users className="mr-1 h-3 w-3" />
                           {learnerCount} {learnerCount === 1 ? 'learner' : 'learners'}
@@ -378,7 +415,7 @@ export default function Classes() {
         open={Boolean(detailClass)}
         onClose={() => setDetailClass(null)}
         title={detailClass?.name ?? ''}
-        subtitle={detailClass ? `${formatGrade(detailClass.grade)}${detailClass.stream ? ` · Stream ${detailClass.stream}` : ''}` : ''}
+        subtitle={detailClass ? `${formatGrade(detailClass.grade)}${detailClass.pathway ? ` · ${pathwayLabel(detailClass.pathway)}` : ''}${detailClass.stream ? ` · Stream ${detailClass.stream}` : ''}` : ''}
         leading={(
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
             <GraduationCap className="h-5 w-5" />
@@ -398,6 +435,11 @@ export default function Classes() {
             <div className="grid grid-cols-2 gap-4">
               <InfoField label="Grade">{formatGrade(detailClass.grade)}</InfoField>
               <InfoField label="Stream">{detailClass.stream || null}</InfoField>
+              {isSeniorGrade(detailClass.grade) && (
+                <InfoField label="Senior Pathway">
+                  {pathwayLabel(detailClass.pathway) || <span className="font-normal italic text-slate-400">Not assigned — core subjects only</span>}
+                </InfoField>
+              )}
               <InfoField label="Enrolled Learners">
                 <span className="font-semibold text-slate-800">{detailClass.students?.length ?? 0}</span>
               </InfoField>
@@ -456,13 +498,21 @@ export default function Classes() {
             placeholder="e.g. Grade 4 Mango"
           />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input
+            <Select
               label="Grade"
               value={form.grade}
-              onChange={event => setForm({ ...form, grade: event.target.value })}
+              onChange={event => {
+                const grade = event.target.value
+                setForm({
+                  ...form,
+                  grade,
+                  pathway: isSeniorGrade(grade) ? form.pathway : '',
+                })
+              }}
               required
-              placeholder="e.g. 4 or PP1"
-              hint="Used for CBC grade filters and report cards."
+              placeholder="Select class grade"
+              options={gradeFormOptions}
+              hint="PP1–PP2 through Grade 12. CBC band rules apply automatically."
             />
             <Input
               label="Stream (optional)"
@@ -471,6 +521,30 @@ export default function Classes() {
               placeholder="e.g. Mango"
             />
           </div>
+          {formBand && (
+            <div className="rounded-xl border border-surface-200 bg-surface-50 px-3 py-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="brand">{formBand.label}</Badge>
+                <span className="text-xs font-medium text-slate-600">
+                  {formBand.gradeLabel} · {formBand.areaLabel}
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs text-slate-500">{formBand.description}</p>
+            </div>
+          )}
+          {isSeniorGrade(form.grade) && (
+            <Select
+              label="Senior Pathway"
+              value={form.pathway}
+              onChange={event => setForm({ ...form, pathway: event.target.value })}
+              placeholder="Select pathway (optional)"
+              options={SENIOR_PATHWAYS.map(pathway => ({
+                value: pathway.key,
+                label: `${pathway.label} · ${pathway.fullLabel}`,
+              }))}
+              hint="Senior markbooks and report cards show core subjects plus this pathway's subjects. Without a pathway, only core subjects appear."
+            />
+          )}
         </form>
       </Modal>
 

@@ -5,6 +5,13 @@ import { Card, Button, Select, Alert, EmptyState, SkeletonTable, PageHeader, Bad
 import { assessmentAPI, exportAPI, classAPI, studentAPI, apiErrorMessage } from '../api'
 import { useAuthStore } from '../store'
 import { notifySuccess } from '../utils/toast'
+import {
+  formatGrade,
+  gradeSelectLabel,
+  isSeniorGrade,
+  normalizePathway,
+  pathwayLabel,
+} from '../utils/cbc'
 import { BarChart3, Download, Search, ClipboardEdit, ChevronDown, X, Upload } from 'lucide-react'
 
 // ── Searchable combobox ───────────────────────────────────────────────────
@@ -132,6 +139,18 @@ const SCORE_POINTS = {
   EE: 8, ME: 6, AE: 4, BE: 2,
 }
 const PAGE_SIZE = 50
+
+const classOptionLabel = (cls) => {
+  const name = String(cls?.name ?? '')
+  const gradeText = formatGrade(cls?.grade)
+  const parts = []
+  const lowerName = name.toLowerCase()
+  if (cls?.grade && !lowerName.includes(String(cls.grade).toLowerCase()) && !lowerName.includes(gradeText.toLowerCase())) {
+    parts.push(gradeSelectLabel(cls.grade))
+  }
+  if (cls?.pathway) parts.push(pathwayLabel(cls.pathway))
+  return `${name}${parts.length ? ` (${parts.join(' · ')})` : ''}`
+}
 
 export default function Grades() {
   const { user } = useAuthStore()
@@ -433,7 +452,7 @@ export default function Grades() {
       <div className="space-y-6">
         <PageHeader
           title="Grades & Assessments"
-          subtitle="KJSEA 8-level results by learning area"
+          subtitle="CBC KJSEA 8-level results across Pre-Primary to Senior School learning areas"
           actions={
             <div className="flex gap-2 flex-wrap">
               {canEnter && (
@@ -520,7 +539,7 @@ export default function Grades() {
       <Modal
         isOpen={showBulk}
         onClose={() => !bulkSubmitting && setShowBulk(false)}
-        title={bulkStep === 1 ? 'Enter KJSEA Results' : `KJSEA Markbook · ${markbook?.classInfo?.name ?? ''}`}
+        title={bulkStep === 1 ? 'Enter CBC Results' : `CBC Markbook · ${markbook?.classInfo?.name ?? ''}`}
         size="xl"
         actions={
           bulkStep === 1 ? [
@@ -563,7 +582,7 @@ export default function Grades() {
               label="Class" required
               value={selClassId}
               onChange={v => { setSelClassId(v); setBulkError('') }}
-              options={classes.map(c => ({ value: c.id, label: `${c.name}${c.grade && !String(c.name).toLowerCase().includes(String(c.grade).toLowerCase()) ? ` (${c.grade})` : ''}` }))}
+              options={classes.map(c => ({ value: c.id, label: classOptionLabel(c) }))}
               placeholder="Type to search class…"
             />
             <Select
@@ -580,16 +599,30 @@ export default function Grades() {
           <div className="space-y-3">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between bg-brand-50 border border-brand-200 rounded-xl px-4 py-3 text-sm text-brand-700">
               <span>
-                <strong>{markbook.classInfo?.name}</strong> · Term {selTerm} · {markbook.students.length} learner{markbook.students.length === 1 ? '' : 's'} · {markbook.learningAreas.length} learning area{markbook.learningAreas.length === 1 ? '' : 's'}
+                <strong>{markbook.classInfo?.name}</strong> · {formatGrade(markbook.classInfo?.grade)}
+                {markbook.classInfo?.pathway
+                  ? ` (${pathwayLabel(markbook.classInfo.pathway)} pathway)`
+                  : isSeniorGrade(markbook.classInfo?.grade) ? ' (core subjects only)' : ''}
+                {' '}· Term {selTerm} · {markbook.students.length} learner{markbook.students.length === 1 ? '' : 's'} · {markbook.learningAreas.length} learning area{markbook.learningAreas.length === 1 ? '' : 's'}
               </span>
               <span className="text-xs font-semibold text-brand-700/80 shrink-0">
                 {changedEntries.length} unsaved change{changedEntries.length === 1 ? '' : 's'}
               </span>
             </div>
 
+            {isSeniorGrade(markbook.classInfo?.grade) && !normalizePathway(markbook.classInfo?.pathway) && (
+              <Alert type="info">
+                This Senior School class has no pathway set, so the markbook shows core subjects only. Choose STEM, Social Sciences, or Arts & Sports Science on the class to include pathway subjects.
+                {user?.role === 'ADMIN' && (
+                  <> <Link to="/classes" className="font-semibold underline">Manage classes</Link></>
+                )}
+              </Alert>
+            )}
+
             {markbook.learningAreas.length === 0 ? (
               <Alert type="warning">
-                No learning areas are configured for {markbook.classInfo?.grade ?? 'this grade'}. Add learning areas for the grade before entering marks.
+                No learning areas are configured for {formatGrade(markbook.classInfo?.grade)}
+                {markbook.classInfo?.pathway ? ` (${pathwayLabel(markbook.classInfo.pathway)} pathway)` : ''}. Add or sync learning areas for the grade before entering marks.
                 {user?.role === 'ADMIN' && (
                   <> <Link to="/learning-areas" className="font-semibold underline">Manage learning areas</Link></>
                 )}
@@ -687,6 +720,11 @@ export default function Grades() {
                           {markbook.learningAreas.map(area => (
                             <th key={area.id} className="text-center text-xs font-semibold text-slate-500 px-1.5 py-2 border-b border-surface-200 min-w-[72px]">
                               <span className="block truncate max-w-[110px] mx-auto" title={area.name}>{area.name}</span>
+                              {isSeniorGrade(markbook.classInfo?.grade) && (
+                                <span className="block truncate max-w-[110px] mx-auto text-[10px] font-normal text-slate-400">
+                                  {area.pathway ? pathwayLabel(area.pathway) : 'Core'}
+                                </span>
+                              )}
                             </th>
                           ))}
                         </tr>
@@ -774,7 +812,7 @@ export default function Grades() {
               label="Class" required
               value={importClassId}
               onChange={v => { setImportClassId(v); setImportError(''); setImportResult(null) }}
-              options={classes.map(c => ({ value: c.id, label: `${c.name}${c.grade && !String(c.name).toLowerCase().includes(String(c.grade).toLowerCase()) ? ` (${c.grade})` : ''}` }))}
+              options={classes.map(c => ({ value: c.id, label: classOptionLabel(c) }))}
               placeholder="Type to search class…"
               disabled={importUploading}
             />
