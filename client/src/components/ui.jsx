@@ -207,9 +207,9 @@ export function StatCard({ title, value, icon: Icon, color = 'brand', trend }) {
         <Icon className="w-5 h-5 md:w-6 md:h-6" />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="text-xs font-medium text-slate-500 uppercase tracking-wide truncate">{title}</p>
+        <p className="text-xs font-medium text-slate-500 uppercase tracking-wide leading-snug break-words">{title}</p>
         <p className={`text-xl md:text-2xl font-bold mt-0.5 ${c.text}`}>{value}</p>
-        {trend && <p className="text-xs text-slate-400 mt-0.5 truncate">{trend}</p>}
+        {trend && <p className="text-xs text-slate-400 mt-0.5 leading-snug break-words">{trend}</p>}
       </div>
     </div>
   )
