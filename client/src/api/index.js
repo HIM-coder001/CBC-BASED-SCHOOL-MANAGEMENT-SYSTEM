@@ -318,6 +318,8 @@ export const parentAPI = {
 export const reportCardAPI = {
   getAll: (params) => api.get('/report-cards', { params }),
   generate: (data) => api.post('/report-cards/generate', data),
+  bulkPreview: (params) => api.get('/report-cards/bulk/preview', { params }),
+  bulkGenerate: (data) => api.post('/report-cards/bulk', data),
   delete: (id) => api.delete(`/report-cards/${id}`),
 }
 
@@ -354,6 +356,7 @@ export const exportAPI = {
   gradesCSV: (params) => api.get('/export/grades/csv', { params, responseType: 'blob' }),
   gradesExcel: (params) => api.get('/export/grades/excel', { params, responseType: 'blob' }),
   reportCardPDF: (reportCardId) => api.get(`/export/report-card/${reportCardId}/pdf`, { responseType: 'blob' }),
+  classReportCardsZip: (params) => api.get('/export/report-cards/class/zip', { params, responseType: 'blob' }),
   competencyReport: (params) => api.get('/export/competency-report/excel', { params, responseType: 'blob' }),
   reportCardsExcel: (params) => api.get('/export/report-cards/excel', { params, responseType: 'blob' }),
 }
