@@ -4,6 +4,7 @@ import Layout from '../components/Layout'
 import { Card, Button, Select, Alert, EmptyState, SkeletonTable, PageHeader, Badge, Modal } from '../components/ui'
 import { assessmentAPI, exportAPI, classAPI, apiErrorMessage } from '../api'
 import { useAuthStore } from '../store'
+import { useActivePeriod } from '../utils/useActivePeriod'
 import { notifySuccess } from '../utils/toast'
 import {
   formatGrade,
@@ -136,6 +137,21 @@ const normalizeScore = (score) => {
 }
 const PAGE_SIZE = 50
 const RESULT_PAGE_SIZES = [25, 50, 100]
+const TERM_OPTIONS = [{ value: '1', label: 'Term 1' }, { value: '2', label: 'Term 2' }, { value: '3', label: 'Term 3' }]
+
+const buildYearOptions = (selected, baseYear) => {
+  const base = Number(baseYear) || new Date().getFullYear()
+  const years = new Set()
+  for (let offset = -3; offset <= 2; offset += 1) years.add(String(base + offset))
+  if (selected) years.add(String(selected))
+  return [...years]
+    .filter(year => {
+      const value = Number(year)
+      return Number.isInteger(value) && value >= 2000 && value <= 2100
+    })
+    .sort((a, b) => Number(b) - Number(a))
+    .map(year => ({ value: year, label: year }))
+}
 
 const classOptionLabel = (cls) => {
   const name = String(cls?.name ?? '')
@@ -152,6 +168,7 @@ const classOptionLabel = (cls) => {
 export default function Grades() {
   const { user } = useAuthStore()
   const canEnter = ['ADMIN', 'TEACHER'].includes(user?.role)
+  const { period, ready: periodReady } = useActivePeriod(canEnter)
 
   // ── View state ────────────────────────────────────────────────────────────
   const [results, setResults]         = useState([])
@@ -163,7 +180,8 @@ export default function Grades() {
   const [expandedKey, setExpandedKey] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError]     = useState('')
-  const [filters, setFilters] = useState({ term: '' })
+  const [filters, setFilters] = useState({ term: '', year: '' })
+  const [filtersReady, setFiltersReady] = useState(false)
   const [search, setSearch]   = useState('')
 
   // ── Markbook state ────────────────────────────────────────────────────────
@@ -177,6 +195,7 @@ export default function Grades() {
   const [classes, setClasses]     = useState([])
   const [selClassId, setSelClassId] = useState('')
   const [selTerm, setSelTerm]       = useState('')
+  const [selYear, setSelYear]       = useState('')
 
   // step 2 markbook data
   const [markbook, setMarkbook] = useState(null)
@@ -190,6 +209,7 @@ export default function Grades() {
   const [showImport, setShowImport] = useState(false)
   const [importClassId, setImportClassId] = useState('')
   const [importTerm, setImportTerm] = useState('')
+  const [importYear, setImportYear] = useState('')
   const [importFile, setImportFile] = useState(null)
   const [importDownloading, setImportDownloading] = useState(false)
   const [importUploading, setImportUploading] = useState(false)
@@ -210,8 +230,37 @@ export default function Grades() {
     loadSupport()
   }, [canEnter])
 
+  useEffect(() => {
+    if (!user?.id) return
+    if (!canEnter) {
+      setFiltersReady(true)
+      return
+    }
+    if (!periodReady || filtersReady) return
+    setFilters(prev => ({
+      ...prev,
+      term: period?.term ? String(period.term) : '',
+      year: period?.year ? String(period.year) : '',
+    }))
+    setFiltersReady(true)
+  }, [user?.id, canEnter, periodReady, filtersReady, period?.term, period?.year])
+
+  const yearOptions = useMemo(
+    () => buildYearOptions(filters.year, period?.year),
+    [filters.year, period?.year]
+  )
+  const selYearOptions = useMemo(
+    () => buildYearOptions(selYear, period?.year),
+    [selYear, period?.year]
+  )
+  const importYearOptions = useMemo(
+    () => buildYearOptions(importYear, period?.year),
+    [importYear, period?.year]
+  )
+
   const fetchGrades = async ({
     term = filters.term,
+    year = filters.year,
     searchText = search,
     page = resultPage,
     limit = resultPageSize,
@@ -221,6 +270,7 @@ export default function Grades() {
       setError('')
       const params = { page, limit }
       if (term) params.term = term
+      if (year) params.year = year
       if (searchText.trim()) params.search = searchText.trim()
       const { data } = await assessmentAPI.getSummary(params)
       const payload = data.data ?? {}
@@ -233,17 +283,18 @@ export default function Grades() {
   }
 
   useEffect(() => {
-    if (!user?.id) return
+    if (!user?.id || !filtersReady) return
     const timer = setTimeout(() => {
       fetchGrades({
         term: filters.term,
+        year: filters.year,
         searchText: search,
         page: resultPage,
         limit: resultPageSize,
       })
     }, search ? 300 : 0)
     return () => clearTimeout(timer)
-  }, [user?.id, filters.term, search, resultPage, resultPageSize, resultRefreshKey])
+  }, [user?.id, filtersReady, filters.term, filters.year, search, resultPage, resultPageSize, resultRefreshKey])
 
   const handleExport = async (format) => {
     try {
@@ -258,7 +309,8 @@ export default function Grades() {
   // ── Import helpers ────────────────────────────────────────────────────────
   const openImportModal = () => {
     setImportClassId('')
-    setImportTerm('')
+    setImportTerm(filters.term || (period?.term ? String(period.term) : ''))
+    setImportYear(filters.year || (period?.year ? String(period.year) : ''))
     setImportFile(null)
     setImportError('')
     setImportResult(null)
@@ -266,18 +318,18 @@ export default function Grades() {
   }
 
   const handleDownloadTemplate = async () => {
-    if (!importClassId || !importTerm) {
-      setImportError('Select a class and term first.'); return
+    if (!importClassId || !importTerm || !importYear) {
+      setImportError('Select a class, term, and year first.'); return
     }
     setImportDownloading(true); setImportError('')
     try {
-      const res = await assessmentAPI.downloadTemplate({ classId: importClassId, term: importTerm })
+      const res = await assessmentAPI.downloadTemplate({ classId: importClassId, term: importTerm, year: importYear })
       const url = URL.createObjectURL(new Blob([res.data]))
       const a = document.createElement('a')
       const klass = classes.find(c => String(c.id) === String(importClassId))
       const safeName = String(klass?.name ?? 'class').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '')
       a.href = url
-      a.download = `marks-template-${safeName || importClassId}-term-${importTerm}.xlsx`
+      a.download = `marks-template-${safeName || importClassId}-term-${importTerm}-${importYear}.xlsx`
       document.body.appendChild(a)
       a.click()
       a.remove()
@@ -290,8 +342,8 @@ export default function Grades() {
   }
 
   const handleImportMarks = async () => {
-    if (!importClassId || !importTerm) {
-      setImportError('Select a class and term.'); return
+    if (!importClassId || !importTerm || !importYear) {
+      setImportError('Select a class, term, and year.'); return
     }
     if (!importFile) {
       setImportError('Choose an .xlsx or .csv file to import.'); return
@@ -301,6 +353,7 @@ export default function Grades() {
       const { data } = await assessmentAPI.importMarks(importFile, {
         classId: importClassId,
         term: importTerm,
+        year: importYear,
       })
       const result = data.data ?? {}
       setImportResult(result)
@@ -318,7 +371,9 @@ export default function Grades() {
   // ── Markbook helpers ──────────────────────────────────────────────────────
   const openBulk = () => {
     setBulkStep(1); setBulkError('')
-    setSelClassId(''); setSelTerm('')
+    setSelClassId('')
+    setSelTerm(filters.term || (period?.term ? String(period.term) : ''))
+    setSelYear(filters.year || (period?.year ? String(period.year) : ''))
     setMarkbook(null); setScores({})
     setStudentSearch(''); setRowPage(1)
     setFillAreaId(''); setFillLevel('')
@@ -326,13 +381,13 @@ export default function Grades() {
   }
 
   const openMarkbook = async () => {
-    if (!selClassId || !selTerm) {
-      setBulkError('Please select a class and term.'); return
+    if (!selClassId || !selTerm || !selYear) {
+      setBulkError('Please select a class, term, and year.'); return
     }
     setBulkError('')
     setLoadingMarkbook(true)
     try {
-      const { data } = await assessmentAPI.getMarkbook({ classId: selClassId, term: selTerm })
+      const { data } = await assessmentAPI.getMarkbook({ classId: selClassId, term: selTerm, year: selYear })
       const payload = data.data
       const baseline = {}
       for (const assessment of payload.assessments ?? []) {
@@ -439,6 +494,7 @@ export default function Grades() {
     try {
       const { data } = await assessmentAPI.saveMatrix({
         term: selTerm,
+        year: selYear,
         entries: changedEntries,
       })
       const result = data.data ?? {}
@@ -491,7 +547,7 @@ export default function Grades() {
 
         {/* Filters */}
         <Card>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
             <Select
               label="Term"
               value={filters.term}
@@ -500,7 +556,19 @@ export default function Grades() {
                 setResultPage(1)
                 setExpandedKey('')
               }}
-              options={[{value:'1',label:'Term 1'},{value:'2',label:'Term 2'},{value:'3',label:'Term 3'}]}
+              options={TERM_OPTIONS}
+              placeholder="All terms"
+            />
+            <Select
+              label="Year"
+              value={filters.year}
+              onChange={e => {
+                setFilters({ ...filters, year: e.target.value })
+                setResultPage(1)
+                setExpandedKey('')
+              }}
+              options={yearOptions}
+              placeholder="All years"
             />
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
@@ -554,7 +622,7 @@ export default function Grades() {
                   </tr></thead>
                   <tbody>
                     {results.map((group) => {
-                      const key = group.key ?? `${group.student?.id}:${group.term}`
+                      const key = group.key ?? `${group.student?.id}:${group.term}:${group.year ?? ''}`
                       const expanded = expandedKey === key
                       const kjsea = group.kjsea ?? {}
                       const subjects = kjsea.subjects ?? []
@@ -608,7 +676,11 @@ export default function Grades() {
                                 <span className="text-slate-400">—</span>
                               )}
                             </td>
-                            <td><Badge variant="brand">Term {group.term}</Badge></td>
+                            <td>
+                              <Badge variant="brand">
+                                Term {group.term}{group.year ? ` · ${group.year}` : ''}
+                              </Badge>
+                            </td>
                           </tr>
                           {expanded && (
                             <tr className="bg-surface-50">
@@ -741,11 +813,11 @@ export default function Grades() {
           </div>
         )}
 
-        {/* Step 1 — Class / Term */}
+        {/* Step 1 — Class / Term / Year */}
         {bulkStep === 1 && (
           <div className="space-y-4">
             <div className="bg-brand-50 border border-brand-200 rounded-xl px-4 py-3 text-sm text-brand-700">
-              Select a class and term to open the markbook. You can record all learning areas for every learner on one grid; only changed cells are saved.
+              Select a class, term, and year to open the markbook. You can record all learning areas for every learner on one grid; only changed cells are saved.
             </div>
             <Combobox
               label="Class" required
@@ -754,12 +826,22 @@ export default function Grades() {
               options={classes.map(c => ({ value: c.id, label: classOptionLabel(c) }))}
               placeholder="Type to search class…"
             />
-            <Select
-              label="Term" required
-              value={selTerm}
-              onChange={e => setSelTerm(e.target.value)}
-              options={[{value:'1',label:'Term 1'},{value:'2',label:'Term 2'},{value:'3',label:'Term 3'}]}
-            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Select
+                label="Term" required
+                value={selTerm}
+                onChange={e => setSelTerm(e.target.value)}
+                options={TERM_OPTIONS}
+                placeholder="Select term…"
+              />
+              <Select
+                label="Year" required
+                value={selYear}
+                onChange={e => setSelYear(e.target.value)}
+                options={selYearOptions}
+                placeholder="Select year…"
+              />
+            </div>
           </div>
         )}
 
@@ -772,7 +854,7 @@ export default function Grades() {
                 {markbook.classInfo?.pathway
                   ? ` (${pathwayLabel(markbook.classInfo.pathway)} pathway)`
                   : isSeniorGrade(markbook.classInfo?.grade) ? ' (core subjects only)' : ''}
-                {' '}· Term {selTerm} · {markbook.students.length} learner{markbook.students.length === 1 ? '' : 's'} · {markbook.learningAreas.length} learning area{markbook.learningAreas.length === 1 ? '' : 's'}
+                {' '}· Term {selTerm} · {selYear} · {markbook.students.length} learner{markbook.students.length === 1 ? '' : 's'} · {markbook.learningAreas.length} learning area{markbook.learningAreas.length === 1 ? '' : 's'}
               </span>
               <span className="text-xs font-semibold text-brand-700/80 shrink-0">
                 {changedEntries.length} unsaved change{changedEntries.length === 1 ? '' : 's'}
@@ -956,7 +1038,7 @@ export default function Grades() {
           <Button
             key="i"
             onClick={handleImportMarks}
-            disabled={importUploading || importDownloading || !importClassId || !importTerm || !importFile}
+            disabled={importUploading || importDownloading || !importClassId || !importTerm || !importYear || !importFile}
           >
             {importUploading ? 'Importing…' : 'Import Marks'}
           </Button>,
@@ -972,11 +1054,11 @@ export default function Grades() {
         )}
 
         <div className="bg-brand-50 border border-brand-200 rounded-xl px-4 py-3 mb-4 text-sm text-brand-700">
-          Pick a class and term, download the template, fill in KJSEA levels (EE1–BE2), then upload the saved .xlsx or .csv file. Blank cells are skipped and existing marks not in the file are kept.
+          Pick a class, term, and year, download the template, fill in KJSEA levels (EE1–BE2), then upload the saved .xlsx or .csv file. Blank cells are skipped and existing marks for that term and year not in the file are kept.
         </div>
 
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Combobox
               label="Class" required
               value={importClassId}
@@ -989,8 +1071,16 @@ export default function Grades() {
               label="Term" required
               value={importTerm}
               onChange={e => { setImportTerm(e.target.value); setImportError(''); setImportResult(null) }}
-              options={[{value:'1',label:'Term 1'},{value:'2',label:'Term 2'},{value:'3',label:'Term 3'}]}
+              options={TERM_OPTIONS}
               placeholder="Select term…"
+              disabled={importUploading}
+            />
+            <Select
+              label="Year" required
+              value={importYear}
+              onChange={e => { setImportYear(e.target.value); setImportError(''); setImportResult(null) }}
+              options={importYearOptions}
+              placeholder="Select year…"
               disabled={importUploading}
             />
           </div>
@@ -1000,7 +1090,7 @@ export default function Grades() {
               type="button"
               variant="secondary"
               onClick={handleDownloadTemplate}
-              disabled={importDownloading || importUploading || !importClassId || !importTerm}
+              disabled={importDownloading || importUploading || !importClassId || !importTerm || !importYear}
             >
               <Download className="w-4 h-4" />
               {importDownloading ? 'Preparing template…' : 'Download Template (.xlsx)'}
