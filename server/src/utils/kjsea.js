@@ -1,3 +1,9 @@
+import {
+  isSeniorGrade,
+  normalizeGradeKey as cbcNormalizeGradeKey,
+  normalizePathway,
+} from "../data/cbcLevels.js";
+
 export const KJSEA_LEVELS = [
   { code: "EE1", band: "EE", bandLabel: "Exceeding Expectations", label: "Exceeding Expectations 1", points: 8, min: 90, max: 100 },
   { code: "EE2", band: "EE", bandLabel: "Exceeding Expectations", label: "Exceeding Expectations 2", points: 7, min: 75, max: 89 },
@@ -35,7 +41,7 @@ const normalizeName = (value) =>
 
 const SUBJECT_DEFINITIONS = [
   { key: "english", name: "English", aliases: ["english", "english language"] },
-  { key: "kiswahili", name: "Kiswahili", aliases: ["kiswahili", "kenyan sign language"] },
+  { key: "kiswahili", name: "Kiswahili", aliases: ["kiswahili", "kiswahili ksl", "kiswahili and ksl", "kenyan sign language"] },
   { key: "mathematics", name: "Mathematics", aliases: ["mathematics", "maths", "math"] },
   { key: "integrated_science", name: "Integrated Science", aliases: ["integrated science", "science and technology", "science"] },
   { key: "agriculture", name: "Agriculture", aliases: ["agriculture", "agriculture and nutrition"] },
@@ -122,19 +128,45 @@ export const matchKjseaSubject = (areaName) => {
   return KJSEA_SUBJECTS.find((subject) => subject.aliasSet.has(normalized)) ?? null;
 };
 
-export const normalizeGradeKey = (grade) =>
-  String(grade ?? "").trim().toLowerCase().replace(/^grade\s*/, "");
+export const normalizeGradeKey = (grade) => cbcNormalizeGradeKey(grade);
 
-export const filterLearningAreasByGrade = (learningAreas = [], grade) => {
+export const filterLearningAreasByGrade = (learningAreas = [], grade, pathway = null) => {
   const gradeKey = normalizeGradeKey(grade);
   if (!gradeKey) return [];
+  const senior = isSeniorGrade(grade);
+  const pathwayKey = senior ? normalizePathway(pathway) : null;
   return learningAreas.filter((area) => {
     const areaGrade = normalizeGradeKey(area?.grade);
-    return !areaGrade || areaGrade === gradeKey;
+    if (areaGrade && areaGrade !== gradeKey) return false;
+    if (!senior || !areaGrade) return true;
+    const areaPathway = normalizePathway(area?.pathway);
+    if (!areaPathway) return true;
+    return Boolean(pathwayKey) && areaPathway === pathwayKey;
   });
 };
 
+const SENIOR_PATHWAY_ORDER = new Map([
+  ["STEM", 1],
+  ["SOCIAL_SCIENCES", 2],
+  ["ARTS_SPORTS_SCIENCE", 3],
+]);
+
 export const orderLearningAreas = (learningAreas = []) => {
+  const seniorAreas = learningAreas.length > 0 && learningAreas.every((area) => isSeniorGrade(area?.grade));
+  if (seniorAreas) {
+    return learningAreas
+      .map((area, index) => {
+        const pathway = normalizePathway(area?.pathway);
+        return {
+          area,
+          index,
+          rank: pathway ? SENIOR_PATHWAY_ORDER.get(pathway) ?? 9 : 0,
+        };
+      })
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      .map((entry) => entry.area);
+  }
+
   const subjectOrder = new Map(KJSEA_SUBJECTS.map((subject, index) => [subject.key, index]));
   return learningAreas
     .map((area, index) => {

@@ -1,5 +1,6 @@
 import PDFDocument from "pdfkit";
 import { KJSEA_LEVELS } from "../kjsea.js";
+import { formatGradeLabel, formatPathwayLabel } from "../../data/cbcLevels.js";
 
 const C = {
   navy: "#0f2f4f",
@@ -76,10 +77,12 @@ export const generateReportPDF = (data, res) => {
   fillRect(doc, ML, infoY, CW, infoH, "#eff6ff");
   strokeRect(doc, ML, infoY, CW, infoH, "#bfdbfe", 1);
 
+  const classGrade = data.student?.class?.grade ? formatGradeLabel(data.student.class.grade) : null;
+  const classPathway = formatPathwayLabel(data.student?.class?.pathway);
   const row1 = [
     ["Student Name", data.student?.fullName],
     ["Admission No.", data.student?.admissionNo],
-    ["Class / Grade", data.student?.class?.name],
+    ["Grade / Pathway", classGrade ? `${classGrade}${classPathway ? ` · ${classPathway}` : ""}` : data.student?.class?.name],
     ["Stream", data.student?.class?.stream],
   ];
   const row2 = [

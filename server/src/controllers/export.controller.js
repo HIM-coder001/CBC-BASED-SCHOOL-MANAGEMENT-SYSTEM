@@ -202,11 +202,15 @@ export const exportReportCardToPDFController = async (req, res) => {
         },
         include: { learningArea: true },
       }),
-      prisma.learningArea.findMany({ select: { id: true, name: true, grade: true } }),
+      prisma.learningArea.findMany({ select: { id: true, name: true, grade: true, pathway: true } }),
     ]);
 
     const kjsea = buildKjseaSummary(assessments, {
-      learningAreas: filterLearningAreasByGrade(learningAreaCatalog, reportCard.student?.class?.grade),
+      learningAreas: filterLearningAreasByGrade(
+        learningAreaCatalog,
+        reportCard.student?.class?.grade,
+        reportCard.student?.class?.pathway
+      ),
     });
 
     const pdfData = {

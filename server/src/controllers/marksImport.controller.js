@@ -9,8 +9,9 @@ import {
 } from "../utils/kjsea.js";
 import { parseMarksFile, mapMarksHeaders } from "../utils/marksImport.js";
 import { writeAssessmentMatrix } from "../utils/assessmentMatrix.js";
+import { formatGradeLabel, formatPathwayLabel } from "../data/cbcLevels.js";
 
-const AREA_SELECT = { id: true, name: true, grade: true };
+const AREA_SELECT = { id: true, name: true, grade: true, pathway: true };
 const MAX_REPORTED_ERRORS = 50;
 const LEVEL_CODES_FORMULA = '"EE1,EE2,ME1,ME2,AE1,AE2,BE1,BE2"';
 
@@ -36,7 +37,7 @@ const getQuery = (req) => {
 const loadMarksContext = async ({ classId, term, schoolId }) => {
   const klass = await prisma.class.findFirst({
     where: { id: classId, schoolId },
-    select: { id: true, name: true, grade: true, stream: true },
+    select: { id: true, name: true, grade: true, stream: true, pathway: true },
   });
   if (!klass) return { error: "Class not found", status: 404 };
 
@@ -48,10 +49,12 @@ const loadMarksContext = async ({ classId, term, schoolId }) => {
     }),
     prisma.learningArea.findMany({ select: AREA_SELECT }),
   ]);
-  const learningAreas = orderLearningAreas(filterLearningAreasByGrade(catalog, klass.grade));
+  const learningAreas = orderLearningAreas(filterLearningAreasByGrade(catalog, klass.grade, klass.pathway));
   if (learningAreas.length === 0) {
+    const pathwayLabel = formatPathwayLabel(klass.pathway);
+    const scope = `${formatGradeLabel(klass.grade)}${pathwayLabel ? ` (${pathwayLabel} pathway)` : ""}`;
     return {
-      error: `No learning areas are configured for ${klass.grade ?? "this grade"}. Add learning areas first.`,
+      error: `No learning areas are configured for ${scope}. Add or sync learning areas first.`,
       status: 400,
     };
   }
@@ -127,12 +130,13 @@ export const downloadMarksTemplate = async (req, res) => {
     }
 
     const info = workbook.addWorksheet("Instructions");
-    info.addRow(["EDU LINK — KJSEA Marks Import"]);
+    info.addRow(["EDU LINK — CBC Marks Import"]);
     info.addRow([`Class: ${klass.name}`]);
+    info.addRow([`Grade: ${formatGradeLabel(klass.grade)}${klass.pathway ? ` · ${formatPathwayLabel(klass.pathway)} pathway` : ""}`]);
     info.addRow([`Term: ${term}`]);
     info.addRow([]);
     info.addRow(["How to use this template"]);
-    info.addRow(["1. Enter a KJSEA level for each learning area, or leave a cell blank to skip it."]);
+    info.addRow(["1. Enter a CBC performance level for each learning area, or leave a cell blank to skip it."]);
     info.addRow(["2. Valid levels are EE1–EE2, ME1–ME2, AE1–AE2, and BE1–BE2. Legacy EE/ME/AE/BE are also accepted on upload."]);
     info.addRow(["3. Do not rename the Admission No or learning area column headings."]);
     info.addRow(["4. Existing marks are pre-filled. Uploading updates changed cells and adds new ones."]);
@@ -143,8 +147,8 @@ export const downloadMarksTemplate = async (req, res) => {
       info.addRow([level.code, level.label, level.points]);
     }
     info.getRow(1).font = { bold: true, size: 14 };
-    info.getRow(5).font = { bold: true };
-    info.getRow(12).font = { bold: true };
+    info.getRow(6).font = { bold: true };
+    info.getRow(13).font = { bold: true };
     info.getColumn(1).width = 85;
     info.getColumn(2).width = 30;
     info.getColumn(3).width = 12;

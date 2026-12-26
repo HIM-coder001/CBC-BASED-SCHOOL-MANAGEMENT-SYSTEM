@@ -1,18 +1,22 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
 import { isKjseaLevelCode, filterLearningAreasByGrade, orderLearningAreas } from "../utils/kjsea.js";
+import { isSeniorGrade, normalizeGradeKey, normalizePathway } from "../data/cbcLevels.js";
 import { writeAssessmentMatrix } from "../utils/assessmentMatrix.js";
 
 const VALID_TYPES = ["FORMATIVE", "SUMMATIVE", "PRACTICAL", "PROJECT"];
 const SCORE_ERROR = "Invalid score value. Must be a KJSEA performance level (EE1–BE2)";
 const ASSESSMENT_INCLUDE = { student: true, learningArea: true };
 
-const normalizeGrade = (grade) => String(grade ?? "").trim().toLowerCase().replace(/^grade\s*/, "");
-
 const areaMatchesGrade = (learningArea, student) => {
-  const areaGrade = normalizeGrade(learningArea?.grade);
-  const classGrade = normalizeGrade(student?.class?.grade);
-  return !areaGrade || !classGrade || areaGrade === classGrade;
+  const areaGrade = normalizeGradeKey(learningArea?.grade);
+  const classGrade = normalizeGradeKey(student?.class?.grade);
+  if (areaGrade && classGrade && areaGrade !== classGrade) return false;
+  if (!isSeniorGrade(classGrade)) return true;
+  const areaPathway = normalizePathway(learningArea?.pathway);
+  if (!areaPathway) return true;
+  const classPathway = normalizePathway(student?.class?.pathway);
+  return Boolean(classPathway) && areaPathway === classPathway;
 };
 
 export const createAssessment = async (req, res) => {
@@ -29,18 +33,18 @@ export const createAssessment = async (req, res) => {
     }
     const student = await prisma.student.findUnique({
       where: { id: Number(studentId) },
-      include: { class: { select: { grade: true } } },
+      include: { class: { select: { grade: true, pathway: true } } },
     });
     if (!student || student.schoolId !== req.user.schoolId) {
       return error(res, "Student not found", 404);
     }
     const learningArea = await prisma.learningArea.findUnique({
       where: { id: Number(learningAreaId) },
-      select: { id: true, grade: true },
+      select: { id: true, grade: true, pathway: true },
     });
     if (!learningArea) return error(res, "Learning area not found", 404);
     if (!areaMatchesGrade(learningArea, student)) {
-      return error(res, "Learning area is not assigned to the student's grade", 400);
+      return error(res, "Learning area is not assigned to the student's grade or pathway", 400);
     }
     const assessment = await prisma.assessment.create({
       data: {
@@ -167,7 +171,7 @@ export const bulkCreateAssessments = async (req, res) => {
 
     const learningArea = await prisma.learningArea.findUnique({
       where: { id: Number(learningAreaId) },
-      select: { id: true, grade: true },
+      select: { id: true, grade: true, pathway: true },
     });
     if (!learningArea) return error(res, "Learning area not found", 404);
 
@@ -182,13 +186,13 @@ export const bulkCreateAssessments = async (req, res) => {
         schoolId: req.user.schoolId,
         id: { in: uniqueStudentIds },
       },
-      select: { id: true, class: { select: { grade: true } } },
+      select: { id: true, class: { select: { grade: true, pathway: true } } },
     });
     if (students.length !== uniqueStudentIds.length) {
       return error(res, "One or more students are not in this school", 404);
     }
     if (students.some((student) => !areaMatchesGrade(learningArea, student))) {
-      return error(res, "One or more students are not in the grade for this learning area", 400);
+      return error(res, "One or more students are not in the grade or pathway for this learning area", 400);
     }
 
     const existing = await prisma.assessment.findMany({
@@ -247,7 +251,7 @@ export const getAssessmentMarkbook = async (req, res) => {
 
     const klass = await prisma.class.findFirst({
       where: { id: classId, schoolId },
-      select: { id: true, name: true, grade: true, stream: true },
+      select: { id: true, name: true, grade: true, stream: true, pathway: true },
     });
     if (!klass) return error(res, "Class not found", 404);
 
@@ -257,10 +261,10 @@ export const getAssessmentMarkbook = async (req, res) => {
         select: { id: true, fullName: true, admissionNo: true },
         orderBy: [{ fullName: "asc" }, { id: "asc" }],
       }),
-      prisma.learningArea.findMany({ select: { id: true, name: true, grade: true } }),
+      prisma.learningArea.findMany({ select: { id: true, name: true, grade: true, pathway: true } }),
     ]);
 
-    const learningAreas = orderLearningAreas(filterLearningAreasByGrade(catalog, klass.grade));
+    const learningAreas = orderLearningAreas(filterLearningAreasByGrade(catalog, klass.grade, klass.pathway));
     const studentIds = students.map((student) => student.id);
     const areaIds = learningAreas.map((area) => area.id);
     const assessments = studentIds.length && areaIds.length
@@ -319,11 +323,11 @@ export const saveAssessmentMatrix = async (req, res) => {
     const [students, areas] = await Promise.all([
       prisma.student.findMany({
         where: { schoolId: req.user.schoolId, id: { in: studentIds } },
-        select: { id: true, class: { select: { grade: true } } },
+        select: { id: true, class: { select: { grade: true, pathway: true } } },
       }),
       prisma.learningArea.findMany({
         where: { id: { in: areaIds } },
-        select: { id: true, grade: true },
+        select: { id: true, grade: true, pathway: true },
       }),
     ]);
     if (students.length !== studentIds.length) {
@@ -339,7 +343,7 @@ export const saveAssessmentMatrix = async (req, res) => {
       (entry) => !areaMatchesGrade(areasById.get(entry.learningAreaId), studentsById.get(entry.studentId))
     );
     if (mismatched) {
-      return error(res, "One or more entries do not match the student's grade learning areas", 400);
+      return error(res, "One or more entries do not match the student's grade or pathway learning areas", 400);
     }
 
     const existing = await prisma.assessment.findMany({

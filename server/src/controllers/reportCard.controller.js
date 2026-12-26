@@ -1,16 +1,17 @@
 import prisma from "../../prisma/client.js";
 import { success, error as errorResponse } from "../utils/response.js";
 import { buildKjseaSummary, filterLearningAreasByGrade } from "../utils/kjsea.js";
+import { formatGradeLabel, normalizeGrade } from "../data/cbcLevels.js";
 
 const ASSESSMENT_INCLUDE = { learningArea: true };
-const AREA_SELECT = { id: true, name: true, grade: true };
+const AREA_SELECT = { id: true, name: true, grade: true, pathway: true };
 
 const loadLearningAreaCatalog = () =>
   prisma.learningArea.findMany({ select: AREA_SELECT });
 
-const buildGradeSummary = (assessments, grade, catalog = []) =>
+const buildGradeSummary = (assessments, grade, catalog = [], pathway = null) =>
   buildKjseaSummary(assessments, {
-    learningAreas: filterLearningAreasByGrade(catalog, grade),
+    learningAreas: filterLearningAreasByGrade(catalog, grade, pathway),
   });
 
 const attachKjseaSummaries = async (reports) => {
@@ -34,7 +35,8 @@ const attachKjseaSummaries = async (reports) => {
     kjsea: buildGradeSummary(
       grouped.get(`${report.studentId}:${report.term}`) ?? [],
       report.student?.class?.grade,
-      catalog
+      catalog,
+      report.student?.class?.pathway
     ),
   }));
 };
@@ -47,7 +49,7 @@ export const generateReportCard = async (req, res) => {
     }
     const student = await prisma.student.findUnique({
       where: { id: Number(studentId) },
-      include: { class: { select: { grade: true } } },
+      include: { class: { select: { grade: true, pathway: true } } },
     });
     if (!student || student.schoolId !== req.user.schoolId) {
       return errorResponse(res, "Student not found", 404);
@@ -79,7 +81,7 @@ export const generateReportCard = async (req, res) => {
       return errorResponse(res, "No assessments found for this student and term", 400);
     }
 
-    const kjsea = buildGradeSummary(assessments, student.class?.grade, catalog);
+    const kjsea = buildGradeSummary(assessments, student.class?.grade, catalog, student.class?.pathway);
     const grade = kjsea.overallGrade;
     const remarkMap = {
       A: "Excellent performance. Keep demonstrating strong CBC competencies.",
@@ -159,7 +161,16 @@ export const getReportCards = async (req, res) => {
     } else {
       const studentWhere = { schoolId };
       if (classId) studentWhere.classId = Number(classId);
-      if (grade) studentWhere.class = { is: { grade: String(grade) } };
+      if (grade) {
+        const rawGrade = String(grade).trim();
+        const normalizedGrade = normalizeGrade(rawGrade);
+        const gradeVariants = [...new Set([
+          rawGrade,
+          normalizedGrade,
+          normalizedGrade ? formatGradeLabel(normalizedGrade) : null,
+        ].filter(Boolean))];
+        studentWhere.class = { is: { grade: { in: gradeVariants } } };
+      }
       if (search) {
         studentWhere.OR = [
           { fullName: { contains: String(search) } },
