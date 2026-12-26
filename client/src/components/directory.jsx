@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { X, Search, ChevronDown, Check, AlertCircle, Eye, EyeOff, Loader2 } from 'lucide-react'
 import { studentAPI, apiErrorMessage } from '../api'
 import { Button } from './ui'
+import { formatGrade, gradeKey } from '../utils/cbc'
+
+export { formatGrade, gradeKey }
 
 const AVATAR_TONES = [
   'bg-brand-100 text-brand-700',
@@ -11,16 +14,6 @@ const AVATAR_TONES = [
   'bg-rose-100 text-rose-700',
   'bg-sky-100 text-sky-700',
 ]
-
-export const gradeKey = (grade) => String(grade ?? '').trim().toLowerCase().replace(/^grade\s*/, '')
-
-export const formatGrade = (grade) => {
-  const raw = String(grade ?? '').trim()
-  if (!raw) return 'Unassigned'
-  if (raw.toLowerCase() === 'unassigned') return 'Unassigned'
-  const numbered = raw.match(/^grade\s*(.+)$/i)
-  return numbered ? `Grade ${numbered[1]}` : `Grade ${raw}`
-}
 
 export const formatClassLabel = (klass) => {
   const name = String(klass?.name ?? '').trim()
