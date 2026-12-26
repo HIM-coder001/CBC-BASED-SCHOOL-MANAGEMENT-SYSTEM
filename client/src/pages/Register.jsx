@@ -1,9 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { authAPI } from '../api'
 import { useAuthStore } from '../store'
+import { EduLinkLogoWhite } from '../components/EduLinkLogo'
 import EduLinkLogo from '../components/EduLinkLogo'
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react'
+import {
+  AlertCircle, ArrowLeft, ArrowRight, Check, ChevronDown,
+  Eye, EyeOff, Loader2, ShieldCheck,
+} from 'lucide-react'
 
 const EMPTY_FORM = {
   schoolName: '',
@@ -41,7 +45,42 @@ const PLAN_OPTIONS = [
   },
 ]
 
+const KENYAN_COUNTIES = [
+  'Baringo', 'Bomet', 'Bungoma', 'Busia', 'Elgeyo-Marakwet', 'Embu', 'Garissa',
+  'Homa Bay', 'Isiolo', 'Kajiado', 'Kakamega', 'Kericho', 'Kiambu', 'Kilifi',
+  'Kirinyaga', 'Kisii', 'Kisumu', 'Kitui', 'Kwale', 'Laikipia', 'Lamu', 'Machakos',
+  'Makueni', 'Mandera', 'Marsabit', 'Meru', 'Migori', 'Mombasa', "Murang'a", 'Nairobi',
+  'Nakuru', 'Nandi', 'Narok', 'Nyamira', 'Nyandarua', 'Nyeri', 'Samburu', 'Siaya',
+  'Taita Taveta', 'Tana River', 'Tharaka-Nithi', 'Trans Nzoia', 'Turkana',
+  'Uasin Gishu', 'Vihiga', 'Wajir', 'West Pokot',
+]
+
+const SETUP_HIGHLIGHTS = [
+  { n: '01', text: 'CBC assessments, report cards and exports' },
+  { n: '02', text: 'Students, teachers and parent access' },
+  { n: '03', text: 'Termly plans from KES 12,000' },
+  { n: '04', text: 'M-Pesa fee collection on Shule and Taasisi' },
+]
+
+const TRUST_ITEMS = ['CBC aligned', 'M-Pesa ready', 'NEMIS export']
+
+const INPUT_CLASS = 'min-h-[46px] w-full rounded-lg border border-stone-300 bg-white px-3.5 text-[15px] text-slate-800 placeholder-stone-400 transition-colors duration-150 focus:border-brand-900 focus:outline-none focus:ring-4 focus:ring-brand-900/10'
+
 const money = (value) => `KES ${Number(value).toLocaleString('en-KE')}`
+
+function SectionHeading({ id, step, title, description }) {
+  return (
+    <div className="flex gap-3">
+      <span className="mt-1 font-mono text-xs font-medium text-stone-400">{step}</span>
+      <div>
+        <h2 id={id} className="text-base font-semibold text-slate-900">{title}</h2>
+        {description && (
+          <p className="mt-0.5 text-sm leading-relaxed text-stone-500">{description}</p>
+        )}
+      </div>
+    </div>
+  )
+}
 
 export default function Register() {
   const [searchParams] = useSearchParams()
@@ -55,12 +94,22 @@ export default function Register() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [acceptedTerms, setAcceptedTerms] = useState(false)
+  const errorRef = useRef(null)
   const { login } = useAuthStore()
   const navigate = useNavigate()
+
+  useEffect(() => {
+    if (error) errorRef.current?.focus()
+  }, [error])
+
+  const clearError = () => {
+    if (error) setError('')
+  }
 
   const update = (field) => (event) => {
     const value = event.target.value
     setForm((current) => ({ ...current, [field]: value }))
+    clearError()
   }
 
   const updateSchoolName = (event) => {
@@ -75,6 +124,17 @@ export default function Register() {
         .replace(/^-|-$/g, '')
         .slice(0, 63),
     }))
+    clearError()
+  }
+
+  const updateSubdomain = (event) => {
+    const subdomain = event.target.value
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '')
+      .replace(/-{2,}/g, '-')
+      .slice(0, 63)
+    setForm((current) => ({ ...current, subdomain }))
+    clearError()
   }
 
   const handleSubmit = async (event) => {
@@ -112,78 +172,242 @@ export default function Register() {
     }
   }
 
+  const passwordMismatch = Boolean(form.confirmPassword) && form.password !== form.confirmPassword
+  const termsError = error === 'Please accept the Terms and Privacy Policy.'
+
   return (
-    <div className="min-h-screen bg-surface-50 py-10 px-4">
-      <div className="max-w-5xl mx-auto mb-6 flex items-center justify-between">
-        <EduLinkLogo size={34} />
-        <Link to="/landing" className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700">
-          <ArrowLeft className="w-4 h-4" /> Back to EDU LINK
-        </Link>
-      </div>
+    <div className="min-h-[100dvh] overflow-x-hidden bg-stone-100 lg:grid lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+      {/* Brand panel */}
+      <aside className="sticky top-0 hidden h-[100dvh] flex-col justify-between bg-[#0f1c2e] p-8 text-white lg:flex xl:p-14">
+        <div className="flex items-center justify-between gap-4">
+          <EduLinkLogoWhite size={36} />
+        </div>
 
-      <div className="max-w-5xl mx-auto bg-white border border-surface-200 rounded-2xl shadow-soft overflow-hidden">
-        <div className="grid lg:grid-cols-[320px_1fr]">
-          <aside className="bg-sidebar p-8 text-white">
-            <p className="text-brand-300 text-xs font-semibold uppercase tracking-wider">New school setup</p>
-            <h1 className="text-3xl font-bold mt-3 leading-tight">Create your EDU LINK school</h1>
-            <p className="text-slate-400 mt-4 text-sm leading-relaxed">
-              Set up a separate workspace for your school and your first administrator account. Every new school starts with a <strong className="text-white">14-day free trial</strong> on the plan you choose, then simple termly KES plans.
-            </p>
-            <ul className="mt-8 space-y-4 text-sm text-slate-300">
-              {['CBC assessments and report cards', 'Students, teachers, and parent access', 'Termly plans from KES 12,000', 'M-Pesa fee collection on Shule and Taasisi'].map((item) => (
-                <li key={item} className="flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-brand-400" />
-                  {item}
-                </li>
-              ))}
-            </ul>
-          </aside>
+        <div className="my-8 max-w-xl">
+          <span className="mb-6 block h-px w-10 bg-[#159ad6]/70" aria-hidden="true" />
+          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+            New school setup
+          </p>
 
-          <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-6">
+          <p
+            className="mt-4 text-3xl font-normal leading-[1.16] tracking-tight text-slate-50 xl:text-[2.6rem] 2xl:text-[3rem]"
+            style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+          >
+            Your school&apos;s own workspace, ready in minutes.
+          </p>
+
+          <p className="mt-5 max-w-lg text-[15px] leading-relaxed text-slate-400">
+            Set up a separate workspace for your school and your first administrator account. Every new school starts with a 14-day free trial on the plan you choose, then simple termly KES plans.
+          </p>
+
+          <ul className="mt-9 max-w-lg border-t border-white/10">
+            {SETUP_HIGHLIGHTS.map((item) => (
+              <li
+                key={item.n}
+                className="flex items-baseline gap-5 border-b border-white/10 py-3 text-sm leading-relaxed text-slate-300"
+              >
+                <span className="font-mono text-[11px] tracking-wider text-slate-500">{item.n}</span>
+                <span>{item.text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 border-t border-white/10 pt-5 text-xs text-slate-500">
+          <p>© {new Date().getFullYear()} EDU LINK. Built for Kenyan schools.</p>
+          <Link
+            to="/landing"
+            className="inline-flex items-center gap-1.5 rounded-md font-medium text-slate-400 transition-colors hover:text-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:ring-offset-2 focus:ring-offset-[#0f1c2e]"
+          >
+            Explore platform
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      </aside>
+
+      {/* Form panel */}
+      <main className="flex min-h-[100dvh] flex-col">
+        <header className="mx-auto flex w-full max-w-[860px] items-center justify-between gap-4 px-4 pb-2 pt-5 sm:px-8 sm:pt-6 lg:px-10">
+          <Link to="/landing" className="rounded-xl lg:hidden" aria-label="EDU LINK home">
+            <EduLinkLogo size={32} />
+          </Link>
+          <div className="hidden items-center gap-2 text-sm font-medium text-stone-500 lg:flex">
+            <ShieldCheck className="h-4 w-4 text-stone-400" />
+            Private workspace for your school
+          </div>
+          <Link
+            to="/landing"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-stone-600 transition-colors hover:bg-white hover:text-stone-900 focus:outline-none focus:ring-2 focus:ring-brand-900 focus:ring-offset-2"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span className="sm:hidden">Back</span>
+            <span className="hidden sm:inline">Back to home</span>
+          </Link>
+        </header>
+
+        <div className="mx-auto w-full max-w-[860px] flex-1 px-4 pb-12 pt-5 sm:px-8 sm:pt-8 lg:px-10">
+          <form
+            onSubmit={handleSubmit}
+            aria-busy={loading}
+            className="rounded-2xl border border-stone-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_40px_-24px_rgba(15,23,42,0.2)] sm:p-8"
+          >
+            <div className="mb-7">
+              <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-[1.7rem]">
+                Create your school
+              </h1>
+              <p className="mt-1.5 text-sm leading-relaxed text-stone-500 sm:text-[15px]">
+                Set up your school workspace and administrator account. Every new school starts with a 14-day free trial.
+              </p>
+            </div>
+
             {error && (
-              <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-3">
-                {error}
+              <div
+                ref={errorRef}
+                id="register-error"
+                role="alert"
+                tabIndex={-1}
+                className="mb-6 flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-700 focus:outline-none"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span className="min-w-0 break-words">{error}</span>
               </div>
             )}
 
-            <section>
-              <h2 className="text-lg font-bold text-slate-900">School details</h2>
-              <div className="grid sm:grid-cols-2 gap-4 mt-4">
-                <div className="sm:col-span-2 space-y-1.5">
-                  <label className="block text-sm font-medium text-slate-700">School name</label>
-                  <input className="input-field" value={form.schoolName} onChange={updateSchoolName} required />
+            {/* 01 — School details */}
+            <section aria-labelledby="school-details-heading">
+              <SectionHeading
+                id="school-details-heading"
+                step="01"
+                title="School details"
+                description="This information appears on report cards, invoices and exports."
+              />
+              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label htmlFor="school-name" className="block text-sm font-medium text-slate-700">
+                    School name
+                  </label>
+                  <input
+                    id="school-name"
+                    type="text"
+                    value={form.schoolName}
+                    onChange={updateSchoolName}
+                    placeholder="e.g. Green Valley Academy"
+                    autoComplete="organization"
+                    className={INPUT_CLASS}
+                    required
+                  />
                 </div>
+
                 <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-slate-700">Subdomain</label>
-                  <div className="flex">
-                    <input className="input-field rounded-r-none" value={form.subdomain} onChange={update('subdomain')} required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" />
-                    <span className="inline-flex items-center px-3 border border-l-0 border-surface-200 rounded-r-lg bg-surface-50 text-xs text-slate-500">.edulink</span>
+                  <label htmlFor="school-subdomain" className="block text-sm font-medium text-slate-700">
+                    Subdomain
+                  </label>
+                  <div className="flex overflow-hidden rounded-lg border border-stone-300 bg-white transition-shadow focus-within:border-brand-900 focus-within:ring-4 focus-within:ring-brand-900/10">
+                    <input
+                      id="school-subdomain"
+                      type="text"
+                      value={form.subdomain}
+                      onChange={updateSubdomain}
+                      onBlur={() => {
+                        setForm((current) => ({
+                          ...current,
+                          subdomain: current.subdomain.replace(/^-+|-+$/g, ''),
+                        }))
+                      }}
+                      placeholder="green-valley"
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                      minLength={2}
+                      maxLength={63}
+                      aria-describedby="school-subdomain-hint"
+                      className="h-[46px] min-w-0 flex-1 border-0 bg-transparent px-3.5 text-[15px] text-slate-800 placeholder-stone-400 focus:outline-none"
+                      required
+                    />
+                    <span className="flex shrink-0 items-center border-l border-stone-200 bg-stone-50 px-3 text-xs font-medium text-stone-500">
+                      .edulink
+                    </span>
+                  </div>
+                  <p id="school-subdomain-hint" className="text-xs leading-relaxed text-stone-500">
+                    Lowercase letters, numbers and hyphens only.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="school-county" className="block text-sm font-medium text-slate-700">
+                    County
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="school-county"
+                      value={form.county}
+                      onChange={update('county')}
+                      autoComplete="address-level1"
+                      className={`${INPUT_CLASS} appearance-none pr-10`}
+                      required
+                    >
+                      <option value="" disabled>Select county</option>
+                      {KENYAN_COUNTIES.map((county) => (
+                        <option key={county} value={county}>{county}</option>
+                      ))}
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
                   </div>
                 </div>
+
                 <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-slate-700">County</label>
-                  <input className="input-field" value={form.county} onChange={update('county')} required />
+                  <label htmlFor="school-phone" className="block text-sm font-medium text-slate-700">
+                    School phone <span className="font-normal text-stone-400">(optional)</span>
+                  </label>
+                  <input
+                    id="school-phone"
+                    type="tel"
+                    value={form.schoolPhone}
+                    onChange={update('schoolPhone')}
+                    placeholder="0712 345 678"
+                    autoComplete="tel"
+                    inputMode="tel"
+                    className={INPUT_CLASS}
+                  />
                 </div>
+
                 <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-slate-700">School phone <span className="text-slate-400">(optional)</span></label>
-                  <input className="input-field" value={form.schoolPhone} onChange={update('schoolPhone')} />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-slate-700">School email <span className="text-slate-400">(optional)</span></label>
-                  <input type="email" className="input-field" value={form.schoolEmail} onChange={update('schoolEmail')} />
+                  <label htmlFor="school-email" className="block text-sm font-medium text-slate-700">
+                    School email <span className="font-normal text-stone-400">(optional)</span>
+                  </label>
+                  <input
+                    id="school-email"
+                    type="email"
+                    value={form.schoolEmail}
+                    onChange={update('schoolEmail')}
+                    placeholder="info@school.ac.ke"
+                    autoComplete="email"
+                    inputMode="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    className={INPUT_CLASS}
+                  />
                 </div>
               </div>
             </section>
 
-            <section className="border-t border-surface-200 pt-6">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900">Choose your plan</h2>
-                  <p className="text-sm text-slate-500 mt-0.5">Start with a 14-day free trial on the plan you pick. Pay termly after your trial.</p>
-                </div>
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-brand-50 text-brand-700">14 days free</span>
+            {/* 02 — Plan */}
+            <section className="mt-8 border-t border-stone-100 pt-7" aria-labelledby="plan-heading">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <SectionHeading
+                  id="plan-heading"
+                  step="02"
+                  title="Choose your plan"
+                  description="Start with a 14-day free trial on the plan you pick. Pay termly after your trial."
+                />
+                <span className="inline-flex items-center gap-1.5 pt-1 text-xs font-medium text-brand-900">
+                  <span className="h-1.5 w-1.5 rounded-full bg-brand-900" aria-hidden="true" />
+                  14 days free
+                </span>
               </div>
-              <div className="grid sm:grid-cols-3 gap-3 mt-4">
+
+              <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3" role="group" aria-labelledby="plan-heading">
                 {PLAN_OPTIONS.map((plan) => {
                   const selected = planCode === plan.code
                   return (
@@ -192,82 +416,205 @@ export default function Register() {
                       type="button"
                       aria-pressed={selected}
                       onClick={() => setPlanCode(plan.code)}
-                      className={`rounded-xl border p-4 text-left transition-all flex flex-col ${
+                      className={`flex flex-col rounded-xl border p-4 text-left transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-brand-900 focus:ring-offset-2 ${
                         selected
-                          ? 'border-brand-500 ring-2 ring-brand-100 bg-brand-50/40'
-                          : 'border-surface-200 bg-white hover:border-brand-300'
+                          ? 'border-brand-900 bg-stone-50 shadow-[inset_0_0_0_1px_#1e3a8a]'
+                          : 'border-stone-200 bg-white hover:border-stone-300'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-sm text-slate-900">{plan.name}</span>
-                        {selected && <CheckCircle2 className="w-4 h-4 text-brand-600 shrink-0" />}
+                      <div className="flex items-start justify-between gap-2">
+                        <span className={`text-sm font-semibold ${selected ? 'text-brand-900' : 'text-slate-900'}`}>
+                          {plan.name}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                            selected
+                              ? 'border-brand-900 bg-brand-900 text-white'
+                              : 'border-stone-300'
+                          }`}
+                        >
+                          {selected && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                        </span>
                       </div>
-                      <p className="text-xs text-slate-500 mt-1 flex-1">{plan.tagline}</p>
-                      <p className="mt-3 text-base font-extrabold text-slate-900">
+                      <p className="mt-1 flex-1 text-xs leading-relaxed text-stone-500">{plan.tagline}</p>
+                      <p className="mt-3 text-[15px] font-semibold text-slate-900">
                         {money(plan.price)}
-                        <span className="text-xs font-normal text-slate-400"> / term</span>
+                        <span className="text-xs font-normal text-stone-400"> / term</span>
                       </p>
-                      <p className="text-[11px] font-medium text-brand-600 mt-0.5">{plan.capLabel}</p>
+                      <p className="mt-0.5 text-[11px] text-stone-500">{plan.capLabel}</p>
                     </button>
                   )
                 })}
               </div>
-              <p className="text-xs text-slate-400 mt-3">You can change plans or pay in Billing after setup. Trial features match the plan you select.</p>
+              <p className="mt-3 text-xs leading-relaxed text-stone-500">
+                You can change plans or pay in Billing after setup. Trial features match the plan you select.
+              </p>
             </section>
 
-            <section className="border-t border-surface-200 pt-6">
-              <h2 className="text-lg font-bold text-slate-900">Administrator account</h2>
-              <div className="grid sm:grid-cols-2 gap-4 mt-4">
+            {/* 03 — Administrator account */}
+            <section className="mt-8 border-t border-stone-100 pt-7" aria-labelledby="admin-heading">
+              <SectionHeading
+                id="admin-heading"
+                step="03"
+                title="Administrator account"
+                description="This account gets full access to your school workspace."
+              />
+
+              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-slate-700">Full name</label>
-                  <input className="input-field" value={form.fullName} onChange={update('fullName')} required />
+                  <label htmlFor="admin-full-name" className="block text-sm font-medium text-slate-700">
+                    Full name
+                  </label>
+                  <input
+                    id="admin-full-name"
+                    type="text"
+                    value={form.fullName}
+                    onChange={update('fullName')}
+                    placeholder="e.g. Jane Wanjiku"
+                    autoComplete="name"
+                    className={INPUT_CLASS}
+                    required
+                  />
                 </div>
+
                 <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-slate-700">Work email</label>
-                  <input type="email" className="input-field" value={form.email} onChange={update('email')} required />
+                  <label htmlFor="admin-email" className="block text-sm font-medium text-slate-700">
+                    Work email
+                  </label>
+                  <input
+                    id="admin-email"
+                    type="email"
+                    value={form.email}
+                    onChange={update('email')}
+                    placeholder="you@school.ac.ke"
+                    autoComplete="email"
+                    inputMode="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    className={INPUT_CLASS}
+                    required
+                  />
                 </div>
+
                 <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-slate-700">Password</label>
+                  <label htmlFor="admin-password" className="block text-sm font-medium text-slate-700">
+                    Password
+                  </label>
                   <div className="relative">
-                    <input type={showPassword ? 'text' : 'password'} className="input-field pr-10" value={form.password} onChange={update('password')} minLength={10} required />
-                    <button type="button" onClick={() => setShowPassword((value) => !value)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    <input
+                      id="admin-password"
+                      type={showPassword ? 'text' : 'password'}
+                      value={form.password}
+                      onChange={update('password')}
+                      autoComplete="new-password"
+                      minLength={10}
+                      aria-describedby="admin-password-hint"
+                      className={`${INPUT_CLASS} pr-12`}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((value) => !value)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                      className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-100 hover:text-stone-600 focus:outline-none focus:ring-2 focus:ring-brand-900"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
+                  <p id="admin-password-hint" className="text-xs leading-relaxed text-stone-500">
+                    Use at least 10 characters.
+                  </p>
                 </div>
+
                 <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-slate-700">Confirm password</label>
+                  <label htmlFor="admin-confirm-password" className="block text-sm font-medium text-slate-700">
+                    Confirm password
+                  </label>
                   <div className="relative">
-                    <input type={showConfirmPassword ? 'text' : 'password'} className="input-field pr-10" value={form.confirmPassword} onChange={update('confirmPassword')} minLength={10} required />
+                    <input
+                      id="admin-confirm-password"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      value={form.confirmPassword}
+                      onChange={update('confirmPassword')}
+                      autoComplete="new-password"
+                      minLength={10}
+                      aria-invalid={passwordMismatch}
+                      aria-describedby={passwordMismatch ? 'admin-confirm-password-error' : undefined}
+                      className={`${INPUT_CLASS} pr-12 ${passwordMismatch ? 'border-red-300 focus:border-red-500 focus:ring-red-500/10' : ''}`}
+                      required
+                    />
                     <button
                       type="button"
                       onClick={() => setShowConfirmPassword((value) => !value)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                       aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      aria-pressed={showConfirmPassword}
+                      className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-100 hover:text-stone-600 focus:outline-none focus:ring-2 focus:ring-brand-900"
                     >
-                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
+                  {passwordMismatch && (
+                    <p id="admin-confirm-password-error" className="text-xs text-red-600">
+                      Passwords do not match.
+                    </p>
+                  )}
                 </div>
               </div>
             </section>
 
-            <label className="flex items-start gap-3 text-sm text-slate-600">
-              <input type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} className="mt-1" />
-              <span>I agree to the Terms of Service and Privacy Policy.</span>
-            </label>
+            <div className="mt-8 border-t border-stone-100 pt-7">
+              <label htmlFor="accept-terms" className="flex cursor-pointer items-start gap-3 rounded-lg text-sm leading-relaxed text-stone-600">
+                <input
+                  id="accept-terms"
+                  type="checkbox"
+                  checked={acceptedTerms}
+                  onChange={(event) => {
+                    setAcceptedTerms(event.target.checked)
+                    clearError()
+                  }}
+                  aria-invalid={termsError}
+                  aria-describedby={termsError ? 'accept-terms-error' : undefined}
+                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-stone-300 accent-[#1e3a8a]"
+                />
+                <span>I agree to the Terms of Service and Privacy Policy.</span>
+              </label>
+              {termsError && (
+                <p id="accept-terms-error" className="mt-1.5 pl-7 text-xs text-red-600">
+                  Please accept the Terms and Privacy Policy to continue.
+                </p>
+              )}
 
-            <button type="submit" disabled={loading} className="btn-primary w-full py-3 flex items-center justify-center gap-2">
-              {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-              {loading ? 'Creating your school…' : 'Create school'}
-            </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="group mt-6 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-brand-900 px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-950 focus:outline-none focus:ring-2 focus:ring-brand-900 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70 sm:text-[15px]"
+              >
+                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>{loading ? 'Creating your school…' : 'Create school'}</span>
+                {!loading && (
+                  <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" />
+                )}
+              </button>
 
-            <p className="text-center text-sm text-slate-500">
-              Already have a school account? <Link to="/login" className="text-brand-600 hover:underline">Sign in</Link>
-            </p>
+              <p className="mt-5 text-center text-sm text-stone-500">
+                Already have a school account?{' '}
+                <Link
+                  to="/login"
+                  className="font-semibold text-brand-900 transition-colors hover:text-brand-950 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-900 focus:ring-offset-2"
+                >
+                  Sign in
+                </Link>
+              </p>
+            </div>
           </form>
+
+          <p className="mt-6 text-center text-xs font-medium tracking-wide text-stone-400">
+            {TRUST_ITEMS.join('  ·  ')}
+          </p>
         </div>
-      </div>
+      </main>
     </div>
   )
 }
