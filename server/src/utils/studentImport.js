@@ -4,7 +4,8 @@ const normalizeLabel = (value) => String(value ?? "")
   .toLowerCase()
   .replace(/[^a-z0-9]/g, "");
 
-export const normalizeImportHeader = (value) => normalizeLabel(value);
+export const normalizeImportHeader = (value) =>
+  normalizeLabel(value).replace(/(optional|required)$/, "");
 
 const normalizeGrade = (value) => normalizeLabel(value).replace(/^grade/, "");
 

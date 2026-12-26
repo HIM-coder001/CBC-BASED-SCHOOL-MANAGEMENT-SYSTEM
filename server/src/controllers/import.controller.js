@@ -158,7 +158,7 @@ export const importTeachers = async (req, res) => {
       const r = rows[i];
       const email = String(r.email ?? "").trim().toLowerCase();
       const fullName = String(r.fullname ?? r.name ?? "").trim();
-      const tscNo = String(r.tscno ?? r.tsc ?? "").trim();
+      const tscNo = String(r.tscno ?? r.tscnumber ?? r.tsc ?? "").trim();
       const phone = String(r.phone ?? "").trim();
       const subject = String(r.subject ?? "General").trim();
       if (!email || !fullName || !tscNo) {

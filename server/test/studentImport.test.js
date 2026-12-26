@@ -19,6 +19,10 @@ test("normalizes common student spreadsheet column headings", () => {
   assert.equal(normalizeImportHeader("Full Name"), "fullname");
   assert.equal(normalizeImportHeader("Date of Birth"), "dateofbirth");
   assert.equal(normalizeImportHeader("Class Name"), "classname");
+  assert.equal(normalizeImportHeader("TSC number"), "tscnumber");
+  assert.equal(normalizeImportHeader("Class (optional)"), "class");
+  assert.equal(normalizeImportHeader("Stream (optional)"), "stream");
+  assert.equal(normalizeImportHeader("Occupation (optional)"), "occupation");
 });
 
 test("resolves class names and grade-stream labels", () => {
