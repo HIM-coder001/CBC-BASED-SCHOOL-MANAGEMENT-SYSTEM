@@ -14,6 +14,16 @@ import {
 import { competencyAPI, learningAreaAPI, studentAPI, apiErrorMessage } from '../api'
 import { useAuthStore } from '../store'
 import { notifySuccess, notifyError } from '../utils/toast'
+import {
+  ALL_GRADES,
+  gradeKey,
+  gradeRank,
+  gradeSelectLabel,
+  isSeniorGrade,
+  normalizeGrade,
+  normalizePathway,
+  pathwayLabel,
+} from '../utils/cbc'
 import { Award, Plus, Edit2, Trash2, Eye } from 'lucide-react'
 
 const LEVELS = [
@@ -28,7 +38,6 @@ const LEVEL_OPTIONS = LEVELS.map(level => ({ value: level.value, label: level.la
 const EMPTY = { code: '', name: '', description: '', grade: '', learningAreaId: '', studentId: '', level: 'DEVELOPING', evidence: '' }
 const PAGE_SIZE = 12
 const ICON_ACTION = 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors'
-const normalizeGrade = (value) => String(value ?? '').replace(/^grade\s*/i, '').trim().toLowerCase()
 
 export default function Competencies() {
   const { user } = useAuthStore()
@@ -138,10 +147,10 @@ export default function Competencies() {
 
   const gradeOptions = useMemo(() => {
     const unique = [...new Set(competencies.map(c => String(c.grade ?? '').trim()).filter(Boolean))]
-    unique.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    unique.sort((a, b) => gradeRank(a) - gradeRank(b) || String(a).localeCompare(String(b)))
     return unique.map(grade => ({
       value: grade,
-      label: formatGrade(grade),
+      label: gradeSelectLabel(grade),
     }))
   }, [competencies])
 
@@ -196,7 +205,7 @@ export default function Competencies() {
   if (gradeFilter) {
     activeFilters.push({
       key: 'grade',
-      label: gradeOptions.find(option => option.value === gradeFilter)?.label ?? `Grade ${gradeFilter}`,
+      label: gradeOptions.find(option => option.value === gradeFilter)?.label ?? formatGrade(gradeFilter),
       onRemove: () => { setGradeFilter(''); setPage(1) },
     })
   }
@@ -338,23 +347,44 @@ export default function Competencies() {
     </div>
   )
 
+  const gradeFormOptions = useMemo(() => {
+    const current = String(form.grade ?? '').trim()
+    if (current && !ALL_GRADES.includes(current)) {
+      const currentKey = gradeKey(current)
+      return [current, ...ALL_GRADES.filter(grade => gradeKey(grade) !== currentKey)]
+        .map(grade => ({ value: grade, label: gradeSelectLabel(grade) }))
+    }
+    return ALL_GRADES.map(grade => ({ value: grade, label: gradeSelectLabel(grade) }))
+  }, [form.grade])
+
   const learningAreaOptions = useMemo(() => {
     const selectedGrade = normalizeGrade(form.grade)
     let source = learningAreas
     let matchedGrade = false
     if (selectedGrade) {
-      const matched = learningAreas.filter(area => normalizeGrade(area.grade) === selectedGrade)
+      const matched = learningAreas.filter(area => gradeKey(area.grade) === gradeKey(selectedGrade))
       if (matched.length > 0) {
         source = matched
         matchedGrade = true
       }
     }
+    const scopeLabel = (area) => {
+      if (!isSeniorGrade(area.grade)) return ''
+      const pathway = normalizePathway(area.pathway)
+      return pathway ? pathwayLabel(pathway) : 'Core'
+    }
+    const ordered = [...source].sort((a, b) => (
+      gradeRank(a.grade) - gradeRank(b.grade)
+      || (normalizePathway(a.pathway) ? 1 : 0) - (normalizePathway(b.pathway) ? 1 : 0)
+      || String(a.name ?? '').localeCompare(String(b.name ?? ''))
+    ))
     const map = new Map()
-    for (const area of source) {
+    for (const area of ordered) {
       const baseLabel = area.name ?? area.code ?? `Learning area #${area.id}`
+      const scope = scopeLabel(area)
       const label = matchedGrade
-        ? baseLabel
-        : `${baseLabel}${area.grade ? ` (Grade ${area.grade})` : ''}`
+        ? `${baseLabel}${scope ? ` · ${scope}` : ''}`
+        : `${baseLabel}${area.grade ? ` (${formatGrade(area.grade)}${scope ? ` · ${scope}` : ''})` : ''}`
       map.set(String(area.id), label)
     }
     if (form.learningAreaId && !map.has(String(form.learningAreaId))) {
@@ -659,13 +689,14 @@ export default function Competencies() {
             />
           )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input
+            <Select
               label="Grade"
               value={form.grade}
               onChange={event => setForm({ ...form, grade: event.target.value })}
               required
-              placeholder="e.g. 4"
-              hint="Learning areas are filtered to match this grade."
+              placeholder="Select grade"
+              options={gradeFormOptions}
+              hint="Learning areas are filtered to match this CBC grade and band."
             />
             <Select
               label="Learning Area"

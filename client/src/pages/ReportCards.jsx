@@ -5,6 +5,7 @@ import { reportCardAPI, exportAPI, classAPI, studentAPI, apiErrorMessage } from 
 import { useAuthStore } from '../store'
 import { useActivePeriod } from '../utils/useActivePeriod'
 import { notifySuccess } from '../utils/toast'
+import { gradeRank, gradeSelectLabel, pathwayLabel } from '../utils/cbc'
 import { FileText, Plus, Download, GraduationCap, Trash2, Search, Check } from 'lucide-react'
 
 const GRADE_BADGE  = { A: 'success', B: 'info', C: 'warning', D: 'danger' }
@@ -15,10 +16,7 @@ const EMPTY_FILTERS = { grade: '', classId: '', term: '', year: '', search: '' }
 const CARDS_PAGE_SIZE = 25
 const STUDENT_PICKER_LIMIT = 50
 
-const gradeSortKey = (grade) => {
-  const match = String(grade ?? '').match(/(\d+)/)
-  return [match ? Number(match[1]) : 999, String(grade ?? '')]
-}
+const classOptionLabel = (cls) => `${cls.name}${cls.pathway ? ` · ${pathwayLabel(cls.pathway)}` : ''}`
 
 export default function ReportCards() {
   const { user } = useAuthStore()
@@ -77,11 +75,9 @@ export default function ReportCards() {
   }, [canGenerate])
 
   const uniqueGrades = useMemo(
-    () => [...new Set(classes.map(c => c.grade).filter(Boolean))].sort((a, b) => {
-      const [aNum, aText] = gradeSortKey(a)
-      const [bNum, bText] = gradeSortKey(b)
-      return aNum - bNum || aText.localeCompare(bText)
-    }),
+    () => [...new Set(classes.map(c => c.grade).filter(Boolean))].sort((a, b) => (
+      gradeRank(a) - gradeRank(b) || String(a).localeCompare(String(b))
+    )),
     [classes]
   )
 
@@ -304,14 +300,14 @@ export default function ReportCards() {
                 label="Grade"
                 value={filters.grade}
                 onChange={e => handleFilterGradeChange(e.target.value)}
-                options={uniqueGrades.map(g => ({ value: g, label: g }))}
+                options={uniqueGrades.map(g => ({ value: g, label: gradeSelectLabel(g) }))}
                 placeholder="All grades"
               />
               <Select
                 label="Class"
                 value={filters.classId}
                 onChange={e => setFilters(prev => ({ ...prev, classId: e.target.value }))}
-                options={filterClasses.map(c => ({ value: c.id, label: c.name }))}
+                options={filterClasses.map(c => ({ value: c.id, label: classOptionLabel(c) }))}
                 placeholder="All classes"
               />
               <Select
@@ -418,7 +414,10 @@ export default function ReportCards() {
                                 {c.student?.fullName ?? `Student #${c.studentId}`}
                               </span>
                               {c.student?.class?.name && (
-                                <span className="text-[11px] text-slate-400">{c.student.class.name}</span>
+                                <span className="text-[11px] text-slate-400">
+                                  {c.student.class.name}
+                                  {c.student.class.pathway ? ` · ${pathwayLabel(c.student.class.pathway)}` : ''}
+                                </span>
                               )}
                             </div>
                           </div>
@@ -530,7 +529,7 @@ export default function ReportCards() {
         )}
 
         <div className="bg-brand-50 border border-brand-200 rounded-xl px-4 py-3 mb-4 text-sm text-brand-700">
-          The report card uses the learning areas configured for the learner&apos;s grade. Each learning area is scored out of 8 KJSEA points, so the maximum depends on the grade (for example, 9 learning areas = 72 points).
+          The report card uses the learning areas configured for the learner&apos;s CBC band. Each learning area is scored out of 8 KJSEA points, so the maximum depends on the grade (for example, 9 Junior School learning areas = 72 points; Senior School uses core subjects plus the class pathway subjects).
         </div>
 
         <form onSubmit={handleGenerate} className="space-y-4">
@@ -563,14 +562,14 @@ export default function ReportCards() {
                 label="Filter by Grade"
                 value={pickGrade}
                 onChange={e => handlePickGrade(e.target.value)}
-                options={uniqueGrades.map(g => ({ value: g, label: g }))}
+                options={uniqueGrades.map(g => ({ value: g, label: gradeSelectLabel(g) }))}
                 placeholder="All grades"
               />
               <Select
                 label="Filter by Class"
                 value={pickClassId}
                 onChange={e => handlePickClass(e.target.value)}
-                options={pickerClasses.map(c => ({ value: c.id, label: c.name }))}
+                options={pickerClasses.map(c => ({ value: c.id, label: classOptionLabel(c) }))}
                 placeholder="All classes"
               />
             </div>
