@@ -19,23 +19,27 @@ const buildGradeSummary = (assessments, grade, catalog = [], pathway = null) =>
 const attachKjseaSummaries = async (reports) => {
   const studentIds = [...new Set(reports.map((report) => report.studentId))];
   if (studentIds.length === 0) return reports;
+  const years = [...new Set(reports.map((report) => Number(report.year)).filter(Number.isInteger))];
   const [assessments, catalog] = await Promise.all([
     prisma.assessment.findMany({
-      where: { studentId: { in: studentIds } },
+      where: {
+        studentId: { in: studentIds },
+        ...(years.length ? { year: { in: years } } : {}),
+      },
       include: ASSESSMENT_INCLUDE,
     }),
     loadLearningAreaCatalog(),
   ]);
   const grouped = new Map();
   for (const assessment of assessments) {
-    const key = `${assessment.studentId}:${assessment.term}`;
+    const key = `${assessment.studentId}:${assessment.term}:${assessment.year}`;
     if (!grouped.has(key)) grouped.set(key, []);
     grouped.get(key).push(assessment);
   }
   return reports.map((report) => ({
     ...report,
     kjsea: buildGradeSummary(
-      grouped.get(`${report.studentId}:${report.term}`) ?? [],
+      grouped.get(`${report.studentId}:${report.term}:${report.year}`) ?? [],
       report.student?.class?.grade,
       catalog,
       report.student?.class?.pathway
@@ -71,7 +75,7 @@ export const generateReportCard = async (req, res) => {
 
     const [assessments, learnerProfiles, catalog] = await Promise.all([
       prisma.assessment.findMany({
-        where: { studentId: Number(studentId), term: String(term) },
+        where: { studentId: Number(studentId), term: String(term), year: Number(year) },
         include: ASSESSMENT_INCLUDE,
       }),
       prisma.learnerProfile.findMany({
@@ -80,7 +84,7 @@ export const generateReportCard = async (req, res) => {
       loadLearningAreaCatalog(),
     ]);
     if (assessments.length === 0) {
-      return errorResponse(res, "No assessments found for this student and term", 400);
+      return errorResponse(res, "No assessments found for this student, term, and year", 400);
     }
 
     const { fields, kjsea } = buildReportCardFields({
@@ -145,7 +149,7 @@ export const previewBulkReportCards = async (req, res) => {
     const [assessments, reports] = studentIds.length
       ? await Promise.all([
           prisma.assessment.findMany({
-            where: { term, studentId: { in: studentIds } },
+            where: { term, year: Number(year), studentId: { in: studentIds } },
             select: { studentId: true, learningAreaId: true },
           }),
           prisma.reportCard.findMany({
@@ -232,7 +236,7 @@ export const bulkGenerateReportCards = async (req, res) => {
     const studentIdsInClass = students.map((student) => student.id);
     const [assessments, learnerProfiles, catalog, existingReports] = await Promise.all([
       prisma.assessment.findMany({
-        where: { term: termKey, studentId: { in: studentIdsInClass } },
+        where: { term: termKey, year: Number(yearKey), studentId: { in: studentIdsInClass } },
         include: ASSESSMENT_INCLUDE,
       }),
       prisma.learnerProfile.findMany({

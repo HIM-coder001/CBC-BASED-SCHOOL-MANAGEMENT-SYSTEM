@@ -346,8 +346,7 @@ test("admin dashboard summary is school-scoped and term/year filtered", async ()
   const assessmentWhere = callsFor("assessment", "findMany")[0].args.where;
   assert.deepEqual(assessmentWhere.student, { schoolId: 1 });
   assert.equal(assessmentWhere.term, "2");
-  assert.ok(assessmentWhere.createdAt.gte instanceof Date);
-  assert.ok(assessmentWhere.createdAt.lt instanceof Date);
+  assert.equal(assessmentWhere.year, 2026);
   assert.deepEqual(callsFor("attendance", "findMany")[0].args.where.student, { schoolId: 1 });
   assert.deepEqual(callsFor("studentAssignment", "count")[0].args.where, {
     submitted: true,
@@ -510,6 +509,7 @@ test("report cards can be generated and deleted only within the caller's school"
   const created = callsFor("reportCard", "create")[0].args.data;
   assert.equal(created.studentId, 2);
   assert.equal(created.year, "2026");
+  assert.equal(callsFor("assessment", "findMany")[0].args.where.year, 2026);
 
   handlers.set("reportCard.findUnique", () => ({ id: 12, student: { schoolId: 2 } }));
   const denied = await api("/api/v1/report-cards/12", { user: teacherUser, method: "DELETE" });
@@ -1523,12 +1523,12 @@ const summaryStudent = (overrides = {}) => ({
 test("assessment summaries group a learner's marks into one row per term", async () => {
   const student = summaryStudent();
   handlers.set("assessment.findMany", () => [
-    { id: 1, studentId: 12, learningAreaId: 21, score: "EE1", term: "1", assessmentType: "FORMATIVE", student, learningArea: { id: 21, name: "English" } },
-    { id: 2, studentId: 12, learningAreaId: 22, score: "ME1", term: "1", assessmentType: "FORMATIVE", student, learningArea: { id: 22, name: "Mathematics" } },
-    { id: 3, studentId: 12, learningAreaId: 23, score: "BE2", term: "1", assessmentType: "SUMMATIVE", student, learningArea: { id: 23, name: "Integrated Science" } },
+    { id: 1, studentId: 12, learningAreaId: 21, score: "EE1", term: "1", year: 2026, assessmentType: "FORMATIVE", student, learningArea: { id: 21, name: "English" } },
+    { id: 2, studentId: 12, learningAreaId: 22, score: "ME1", term: "1", year: 2026, assessmentType: "FORMATIVE", student, learningArea: { id: 22, name: "Mathematics" } },
+    { id: 3, studentId: 12, learningAreaId: 23, score: "BE2", term: "1", year: 2026, assessmentType: "SUMMATIVE", student, learningArea: { id: 23, name: "Integrated Science" } },
   ]);
 
-  const res = await api("/api/v1/assessments/summary?term=1&search=Amina", { user: admin });
+  const res = await api("/api/v1/assessments/summary?term=1&year=2026&search=Amina", { user: admin });
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.data.total, 1);
@@ -1536,6 +1536,7 @@ test("assessment summaries group a learner's marks into one row per term", async
   const [group] = body.data.groups;
   assert.equal(group.student.fullName, "Amina Wanjiku");
   assert.equal(group.term, "1");
+  assert.equal(group.year, 2026);
   assert.equal(group.kjsea.assessedCount, 3);
   assert.equal(group.kjsea.totalPoints, 15);
   assert.equal(group.kjsea.maxPoints, 24);
@@ -1550,11 +1551,41 @@ test("assessment summaries group a learner's marks into one row per term", async
   );
   const call = callsFor("assessment", "findMany")[0];
   assert.equal(call.args.where.term, "1");
+  assert.equal(call.args.where.year, 2026);
   assert.equal(call.args.where.student.schoolId, 1);
   assert.deepEqual(call.args.where.student.OR, [
     { fullName: { contains: "Amina" } },
     { admissionNo: { contains: "Amina" } },
   ]);
+});
+
+test("assessment markbook loads marks for the selected term and year", async () => {
+  handlers.set("class.findFirst", () => ({
+    id: 3,
+    name: "Grade 7 North",
+    grade: "7",
+    stream: "North",
+    pathway: null,
+  }));
+  handlers.set("student.findMany", () => [
+    { id: 11, fullName: "Amina Wanjiku", admissionNo: "ADM-1" },
+  ]);
+  handlers.set("learningArea.findMany", () => [
+    { id: 21, name: "English", grade: "7", pathway: null },
+  ]);
+  handlers.set("assessment.findMany", () => [
+    { studentId: 11, learningAreaId: 21, score: "EE1" },
+  ]);
+
+  const res = await api("/api/v1/assessments/markbook?classId=3&term=1&year=2027", { user: admin });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.data.year, 2027);
+  assert.equal(body.data.assessments[0].score, "EE1");
+  const where = callsFor("assessment", "findMany")[0].args.where;
+  assert.equal(where.term, "1");
+  assert.equal(where.year, 2027);
+  assert.deepEqual(where.studentId, { in: [11] });
 });
 
 test("assessment summaries paginate distinct learners", async () => {
@@ -1645,6 +1676,7 @@ test("bulk report card preview reports learner readiness within the school", asy
   assert.deepEqual(callsFor("class", "findFirst")[0].args.where, { id: 3, schoolId: 1 });
   assert.deepEqual(callsFor("assessment", "findMany")[0].args.where, {
     term: "1",
+    year: 2026,
     studentId: { in: [11, 12, 13] },
   });
   assert.deepEqual(callsFor("reportCard", "findMany")[0].args.where, {
@@ -1882,16 +1914,16 @@ test("teachers can download a class ZIP of individual report card PDFs", async (
     },
   ]);
   handlers.set("assessment.findMany", () => [
-    { studentId: 11, term: "1", score: "EE1", learningArea: { id: 1, name: "English" } },
-    { studentId: 12, term: "1", score: "ME1", learningArea: { id: 1, name: "English" } },
+    { studentId: 11, term: "1", year: 2026, score: "EE1", learningArea: { id: 1, name: "English" } },
+    { studentId: 12, term: "1", year: 2026, score: "ME1", learningArea: { id: 1, name: "English" } },
   ]);
   handlers.set("learningArea.findMany", () => [
     { id: 1, name: "English", grade: "7", pathway: null },
   ]);
   handlers.set("schoolSettings.findFirst", () => ({ schoolName: "EDU LINK Academy" }));
   handlers.set("attendance.findMany", () => [
-    { studentId: 11, term: "1", status: "PRESENT" },
-    { studentId: 11, term: "1", status: "ABSENT" },
+    { studentId: 11, term: "1", year: 2026, status: "PRESENT" },
+    { studentId: 11, term: "1", year: 2026, status: "ABSENT" },
   ]);
   handlers.set("competency.findMany", () => [
     { studentId: 11, name: "Communication" },

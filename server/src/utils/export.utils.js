@@ -20,6 +20,7 @@ export const exportGradesToCSV = (grades) => {
     "KJSEA Level",
     "Points",
     "Term",
+    "Year",
     "Date",
   ];
 
@@ -39,6 +40,7 @@ export const exportGradesToCSV = (grades) => {
       grade.score || "",
       pointsForScore(grade.score) ?? "",
       grade.term || "",
+      grade.year ?? "",
       new Date(grade.createdAt).toLocaleDateString() || "",
     ];
 
@@ -61,6 +63,7 @@ export const exportGradesToExcel = async (grades) => {
     { header: "KJSEA Level", key: "score", width: 12 },
     { header: "Points", key: "points", width: 10 },
     { header: "Term", key: "term", width: 10 },
+    { header: "Year", key: "year", width: 10 },
     { header: "Date", key: "date", width: 15 },
   ];
 
@@ -81,6 +84,7 @@ export const exportGradesToExcel = async (grades) => {
       score: grade.score || "",
       points: pointsForScore(grade.score) ?? "",
       term: grade.term || "",
+      year: grade.year ?? "",
       date: new Date(grade.createdAt).toLocaleDateString() || "",
     });
   });

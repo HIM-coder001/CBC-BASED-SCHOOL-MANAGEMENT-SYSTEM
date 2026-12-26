@@ -39,7 +39,7 @@ const getAllowedStudentFilter = async (req) => {
 // EXPORT GRADES TO JSON
 export const exportGradesToJSONController = async (req, res) => {
   try {
-    const { studentId, term } = req.query;
+    const { studentId, term, year } = req.query;
     const allowed = await getAllowedStudentFilter(req);
     if (!allowed) return error(res, "Parent record not found", 404);
 
@@ -52,6 +52,7 @@ export const exportGradesToJSONController = async (req, res) => {
       whereClause.studentId = id;
     }
     if (term) whereClause.term = term;
+    if (year) whereClause.year = Number(year);
 
     const grades = await prisma.assessment.findMany({
       where: whereClause,
@@ -82,7 +83,7 @@ export const exportGradesToJSONController = async (req, res) => {
 // EXPORT GRADES TO CSV
 export const exportGradesToCSVController = async (req, res) => {
   try {
-    const { studentId, term } = req.query;
+    const { studentId, term, year } = req.query;
     const allowed = await getAllowedStudentFilter(req);
     if (!allowed) return error(res, "Parent record not found", 404);
 
@@ -95,6 +96,7 @@ export const exportGradesToCSVController = async (req, res) => {
       whereClause.studentId = id;
     }
     if (term) whereClause.term = term;
+    if (year) whereClause.year = Number(year);
 
     const grades = await prisma.assessment.findMany({
       where: whereClause,
@@ -125,7 +127,7 @@ export const exportGradesToCSVController = async (req, res) => {
 // EXPORT GRADES TO EXCEL
 export const exportGradesToExcelController = async (req, res) => {
   try {
-    const { studentId, term } = req.query;
+    const { studentId, term, year } = req.query;
     const allowed = await getAllowedStudentFilter(req);
     if (!allowed) return error(res, "Parent record not found", 404);
 
@@ -138,6 +140,7 @@ export const exportGradesToExcelController = async (req, res) => {
       whereClause.studentId = id;
     }
     if (term) whereClause.term = term;
+    if (year) whereClause.year = Number(year);
 
     const grades = await prisma.assessment.findMany({
       where: whereClause,

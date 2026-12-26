@@ -9,6 +9,9 @@ export const loadReportCardPdfPayloads = async ({ reports = [], schoolId }) => {
 
   const studentIds = [...new Set(reports.map((report) => report.studentId))];
   const terms = [...new Set(reports.map((report) => String(report.term)))];
+  const years = [...new Set(
+    reports.map((report) => Number(report.year)).filter(Number.isInteger)
+  )];
   const classIds = [...new Set(
     reports
       .map((report) => report.student?.class?.id)
@@ -18,7 +21,11 @@ export const loadReportCardPdfPayloads = async ({ reports = [], schoolId }) => {
   const [assessments, catalog, schoolSettings, attendanceRows, competencyRows, teacherRows] =
     await Promise.all([
       prisma.assessment.findMany({
-        where: { studentId: { in: studentIds }, term: { in: terms } },
+        where: {
+          studentId: { in: studentIds },
+          term: { in: terms },
+          ...(years.length ? { year: { in: years } } : {}),
+        },
         include: { learningArea: true },
       }),
       prisma.learningArea.findMany({
@@ -26,7 +33,11 @@ export const loadReportCardPdfPayloads = async ({ reports = [], schoolId }) => {
       }),
       prisma.schoolSettings.findFirst({ where: { schoolId } }),
       prisma.attendance.findMany({
-        where: { studentId: { in: studentIds }, term: { in: terms } },
+        where: {
+          studentId: { in: studentIds },
+          term: { in: terms },
+          ...(years.length ? { year: { in: years } } : {}),
+        },
       }),
       prisma.competency.findMany({
         where: { studentId: { in: studentIds } },
@@ -42,14 +53,14 @@ export const loadReportCardPdfPayloads = async ({ reports = [], schoolId }) => {
 
   const assessmentsByKey = new Map();
   for (const assessment of assessments) {
-    const key = `${assessment.studentId}:${assessment.term}`;
+    const key = `${assessment.studentId}:${assessment.term}:${assessment.year}`;
     if (!assessmentsByKey.has(key)) assessmentsByKey.set(key, []);
     assessmentsByKey.get(key).push(assessment);
   }
 
   const attendanceByKey = new Map();
   for (const row of attendanceRows) {
-    const key = `${row.studentId}:${row.term}`;
+    const key = `${row.studentId}:${row.term}:${row.year}`;
     if (!attendanceByKey.has(key)) {
       attendanceByKey.set(key, { total: 0, present: 0, absent: 0, late: 0 });
     }
@@ -78,7 +89,7 @@ export const loadReportCardPdfPayloads = async ({ reports = [], schoolId }) => {
   const settings = schoolSettings ?? { schoolName: "SchoolHub CBC Academy" };
 
   for (const reportCard of reports) {
-    const key = `${reportCard.studentId}:${reportCard.term}`;
+    const key = `${reportCard.studentId}:${reportCard.term}:${reportCard.year}`;
     const studentAssessments = assessmentsByKey.get(key) ?? [];
     const kjsea = buildKjseaSummary(studentAssessments, {
       learningAreas: filterLearningAreasByGrade(

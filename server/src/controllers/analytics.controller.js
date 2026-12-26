@@ -20,12 +20,7 @@ export const getDashboardStats = async (req, res) => {
     const ledgerYear = year ? Number(year) : null;
     const assessmentWhere = { student: { schoolId } };
     if (term) assessmentWhere.term = term;
-    if (ledgerYear) {
-      assessmentWhere.createdAt = {
-        gte: new Date(Date.UTC(ledgerYear, 0, 1)),
-        lt: new Date(Date.UTC(ledgerYear + 1, 0, 1)),
-      };
-    }
+    if (ledgerYear) assessmentWhere.year = ledgerYear;
 
     const [studentCount, teacherCount, classCount, assessments, attendances, feeInvoices] = await Promise.all([
       prisma.student.count({ where: { schoolId } }),
@@ -202,11 +197,7 @@ export const getAdminDashboardSummary = async (req, res) => {
       ...feePeriods.map((period) => Number(period.year)).filter((value) => Number.isSafeInteger(value)),
     ])].sort((a, b) => b - a);
 
-    const yearStart = new Date(Date.UTC(selectedYear, 0, 1));
-    const nextYearStart = new Date(Date.UTC(selectedYear + 1, 0, 1));
-
-    const startOfToday = new Date(now);
-    startOfToday.setHours(0, 0, 0, 0);
+    const startOfToday = new Date(now);    startOfToday.setHours(0, 0, 0, 0);
     const trendStart = new Date(startOfToday);
     trendStart.setDate(trendStart.getDate() - 6);
     const dayAfterToday = new Date(startOfToday);
@@ -235,7 +226,7 @@ export const getAdminDashboardSummary = async (req, res) => {
         where: {
           student: { schoolId },
           term: selectedTerm,
-          createdAt: { gte: yearStart, lt: nextYearStart },
+          year: selectedYear,
         },
         select: { score: true },
       }),
@@ -399,16 +390,20 @@ export const getFeePeriods = async (req, res) => {
 export const getClassPerformance = async (req, res) => {
   try {
     const schoolId = schoolIdOf(req);
-    const { classId, term } = req.query;
+    const { classId, term, year } = req.query;
     if (!classId) return error(res, "classId required", 400);
 
     const cls = await prisma.class.findFirst({ where: { id: Number(classId), schoolId } });
     if (!cls) return error(res, "Class not found", 404);
 
+    const assessmentFilter = {
+      ...(term ? { term } : {}),
+      ...(year ? { year: Number(year) } : {}),
+    };
     const students = await prisma.student.findMany({
       where: { classId: Number(classId), schoolId },
       include: {
-        assessments: term ? { where: { term } } : true,
+        assessments: Object.keys(assessmentFilter).length ? { where: assessmentFilter } : true,
       },
     });
 
