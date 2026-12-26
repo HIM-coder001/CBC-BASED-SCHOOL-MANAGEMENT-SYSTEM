@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import Layout from '../components/Layout'
 import { Card, Button, Select, Alert, EmptyState, SkeletonTable, PageHeader, Badge, Modal } from '../components/ui'
 import { assessmentAPI, exportAPI, classAPI, studentAPI, apiErrorMessage } from '../api'
@@ -589,6 +590,9 @@ export default function Grades() {
             {markbook.learningAreas.length === 0 ? (
               <Alert type="warning">
                 No learning areas are configured for {markbook.classInfo?.grade ?? 'this grade'}. Add learning areas for the grade before entering marks.
+                {user?.role === 'ADMIN' && (
+                  <> <Link to="/learning-areas" className="font-semibold underline">Manage learning areas</Link></>
+                )}
               </Alert>
             ) : markbook.students.length === 0 ? (
               <p className="text-sm text-slate-400 text-center py-8">No students enrolled in this class.</p>

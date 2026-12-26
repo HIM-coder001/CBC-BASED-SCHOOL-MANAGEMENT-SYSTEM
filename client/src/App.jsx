@@ -15,6 +15,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Students = lazy(() => import('./pages/Students'))
 const Teachers = lazy(() => import('./pages/Teachers'))
 const Classes = lazy(() => import('./pages/Classes'))
+const LearningAreas = lazy(() => import('./pages/LearningAreas'))
 const Attendance = lazy(() => import('./pages/Attendance'))
 const Assignments = lazy(() => import('./pages/Assignments'))
 const Grades = lazy(() => import('./pages/Grades'))
@@ -86,6 +87,7 @@ function App() {
           <Route path="/students" element={<R roles={['ADMIN']}><Students /></R>} />
           <Route path="/teachers" element={<R roles={['ADMIN']}><Teachers /></R>} />
           <Route path="/classes" element={<R roles={['ADMIN']}><Classes /></R>} />
+          <Route path="/learning-areas" element={<R roles={['ADMIN']}><LearningAreas /></R>} />
           <Route path="/parents" element={<R roles={['ADMIN']}><Parents /></R>} />
           <Route path="/users" element={<R roles={['ADMIN']}><Users /></R>} />
           <Route path="/import" element={<R roles={['ADMIN']}><ImportData /></R>} />

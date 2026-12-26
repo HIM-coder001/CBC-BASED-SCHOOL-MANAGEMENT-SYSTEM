@@ -263,7 +263,16 @@ export const assessmentAPI = {
   delete: (id) => api.delete(`/assessments/${id}`),
 }
 
-export const learningAreaAPI = { getAll: () => api.get('/learning-areas') }
+export const learningAreaAPI = {
+  getAll: () => api.get('/learning-areas'),
+  create: (data) => api.post('/learning-areas', data),
+  update: (id, data) => api.put(`/learning-areas/${id}`, data),
+  delete: (id) => api.delete(`/learning-areas/${id}`),
+  createStrand: (areaId, data) => api.post(`/learning-areas/${areaId}/strands`, data),
+  deleteStrand: (strandId) => api.delete(`/learning-areas/strands/${strandId}`),
+  createSubStrand: (strandId, data) => api.post(`/learning-areas/strands/${strandId}/sub-strands`, data),
+  deleteSubStrand: (subStrandId) => api.delete(`/learning-areas/sub-strands/${subStrandId}`),
+}
 
 export const competencyAPI = {
   getStudent: (studentId, params) => api.get(`/competencies/student/${studentId}`, { params }),

@@ -8,7 +8,7 @@ import {
   LayoutDashboard, Users, GraduationCap, School, CalendarCheck,
   ClipboardList, BarChart3, Award, FileText, Heart, DollarSign, MessageSquare, Settings,
   ChevronLeft, ChevronRight, LogOut, Menu, X, Bell, Upload, LineChart, Calendar,
-  Bus, Shield, BookOpen, ClipboardCheck, FileSpreadsheet, UserCog, CreditCard, Search,
+  Bus, Shield, BookOpen, ClipboardCheck, FileSpreadsheet, UserCog, CreditCard, Search, Layers,
 } from 'lucide-react'
 
 const ADMIN = ['PLATFORM_ADMIN', 'ADMIN']
@@ -26,6 +26,7 @@ const NAV = [
   { path: '/parents',       label: 'Parents',      Icon: Heart,           roles: ADMIN, section: 'People' },
   { path: '/users',         label: 'Users',        Icon: UserCog,         roles: ADMIN, section: 'People' },
   { path: '/classes',       label: 'Classes',      Icon: School,          roles: ADMIN, section: 'Academics' },
+  { path: '/learning-areas', label: 'Learning Areas', Icon: Layers,      roles: ADMIN, section: 'Academics' },
   { path: '/attendance',    label: 'Attendance',   Icon: CalendarCheck,   roles: SCHOOL, section: 'Academics' },
   { path: '/assignments',   label: 'Assignments',  Icon: ClipboardList,   roles: SCHOOL, section: 'Academics' },
   { path: '/grades',        label: 'Grades',       Icon: BarChart3,       roles: SCHOOL, section: 'Academics' },
