@@ -265,6 +265,7 @@ export const assessmentAPI = {
 
 export const learningAreaAPI = {
   getAll: () => api.get('/learning-areas'),
+  syncCatalog: () => api.post('/learning-areas/catalog/sync'),
   create: (data) => api.post('/learning-areas', data),
   update: (id, data) => api.put(`/learning-areas/${id}`, data),
   delete: (id) => api.delete(`/learning-areas/${id}`),
