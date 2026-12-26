@@ -212,6 +212,31 @@ export const schemas = {
     stream: z.string().trim().optional(),
   })),
 
+  // ── Learning areas ────────────────────────────────────────────────────────
+
+  createLearningArea: z.object({
+    name:  z.string().trim().min(2, "Learning area name is required").max(191),
+    grade: z.string().trim().min(1, "Grade is required").max(50),
+    strands: z.array(z.object({
+      name: z.string().trim().min(1, "Strand name is required").max(191),
+      subStrands: z.array(z.string().trim().min(1, "Sub-strand name is required").max(191)).max(100).optional(),
+    })).max(100).optional(),
+  }),
+
+  updateLearningArea: nonEmptyUpdate(z.object({
+    name:  z.string().trim().min(2, "Learning area name is required").max(191).optional(),
+    grade: z.string().trim().min(1, "Grade is required").max(50).optional(),
+  })),
+
+  createStrand: z.object({
+    name: z.string().trim().min(1, "Strand name is required").max(191),
+    subStrands: z.array(z.string().trim().min(1, "Sub-strand name is required").max(191)).max(100).optional(),
+  }),
+
+  createSubStrand: z.object({
+    name: z.string().trim().min(1, "Sub-strand name is required").max(191),
+  }),
+
   // ── Parents ───────────────────────────────────────────────────────────────
 
   createParent: z.object({
@@ -733,6 +758,8 @@ export const schemas = {
   templateIdParams: idParams("templateId"),
   substitutionIdParams: idParams("substitutionId"),
   competencyIdParams: idParams("competencyId"),
+  strandIdParams: idParams("strandId"),
+  subStrandIdParams: idParams("subStrandId"),
   checkoutRequestIdParams: z.object({ checkoutRequestId: z.string().trim().min(1).max(200) }),
   jobIdParams: z.object({ jobId: z.string().uuid() }),
 

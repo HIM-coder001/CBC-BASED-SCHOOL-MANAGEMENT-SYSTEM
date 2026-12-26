@@ -1319,3 +1319,77 @@ test("updating a parent syncs name and email to the linked login account", async
     occupation: "Trader",
   });
 });
+
+test("admins can create a learning area with strands and normalized grade", async () => {
+  handlers.set("learningArea.findMany", () => []);
+  handlers.set("learningArea.create", (args) => ({ id: 15, ...args.data }));
+
+  const res = await api("/api/v1/learning-areas", {
+    user: admin,
+    method: "POST",
+    body: {
+      name: "Environmental Activities",
+      grade: "Grade 2",
+      strands: [
+        { name: "Weather", subStrands: ["Sunny Days", "Rainy Days"] },
+        { name: "Water", subStrands: [] },
+      ],
+    },
+  });
+  assert.equal(res.status, 200);
+  const createCall = callsFor("learningArea", "create")[0];
+  assert.equal(createCall.args.data.name, "Environmental Activities");
+  assert.equal(createCall.args.data.grade, "2");
+  assert.deepEqual(createCall.args.data.strands.create, [
+    { name: "Weather", subStrands: { create: [{ name: "Sunny Days" }, { name: "Rainy Days" }] } },
+    { name: "Water" },
+  ]);
+});
+
+test("creating a duplicate learning area in the same grade is rejected", async () => {
+  handlers.set("learningArea.findMany", () => [{ id: 1, name: "English" }]);
+
+  const res = await api("/api/v1/learning-areas", {
+    user: admin,
+    method: "POST",
+    body: { name: "english", grade: "1" },
+  });
+  assert.equal(res.status, 409);
+  assert.equal(callsFor("learningArea", "create").length, 0);
+});
+
+test("teachers cannot manage learning areas", async () => {
+  const teacher = { id: 5, role: "TEACHER", schoolId: 1, fullName: "Teacher", email: "t@a.test" };
+  const res = await api("/api/v1/learning-areas", {
+    user: teacher,
+    method: "POST",
+    body: { name: "Environmental Activities", grade: "2" },
+  });
+  assert.equal(res.status, 403);
+  assert.equal(callsFor("learningArea", "create").length, 0);
+});
+
+test("admins can delete an unused learning area with its strands", async () => {
+  handlers.set("learningArea.findUnique", () => ({
+    id: 9,
+    name: "Environmental Activities",
+    strands: [{ id: 31 }, { id: 32 }],
+  }));
+  handlers.set("assessment.count", () => 0);
+  handlers.set("competency.count", () => 0);
+
+  const res = await api("/api/v1/learning-areas/9", { user: admin, method: "DELETE" });
+  assert.equal(res.status, 200);
+  assert.deepEqual(callsFor("subStrand", "deleteMany")[0].args.where, { strandId: { in: [31, 32] } });
+  assert.deepEqual(callsFor("strand", "deleteMany")[0].args.where, { id: { in: [31, 32] } });
+  assert.deepEqual(callsFor("learningArea", "delete")[0].args.where, { id: 9 });
+});
+
+test("learning area deletion is blocked when assessments exist", async () => {
+  handlers.set("learningArea.findUnique", () => ({ id: 9, name: "English", strands: [] }));
+  handlers.set("assessment.count", () => 3);
+
+  const res = await api("/api/v1/learning-areas/9", { user: admin, method: "DELETE" });
+  assert.equal(res.status, 409);
+  assert.equal(callsFor("learningArea", "delete").length, 0);
+});
