@@ -1,15 +1,33 @@
 import prisma from "../../prisma/client.js";
 import { success, error } from "../utils/response.js";
+import {
+  bandForGrade,
+  formatGradeLabel,
+  isSeniorGrade,
+  normalizeGrade,
+  normalizePathway,
+} from "../data/cbcLevels.js";
+import { syncCurriculumCatalog } from "../utils/cbcCatalog.js";
 
-const normalizeGrade = (value) => String(value ?? "").trim().replace(/^grade\s+/i, "");
 const normalizeText = (value) => String(value ?? "").trim();
-const sameName = (left, right) => normalizeText(left).toLowerCase() === normalizeText(right).toLowerCase();
+const comparableName = (value) =>
+  normalizeText(value).toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+const sameName = (left, right) => comparableName(left) === comparableName(right);
 
 const curriculumInclude = {
   strands: {
     include: { subStrands: true },
     orderBy: { name: "asc" },
   },
+};
+
+const enrichArea = (area) => {
+  const level = bandForGrade(area.grade)?.key ?? area.level ?? null;
+  return {
+    ...area,
+    level,
+    pathway: level === "SENIOR_SCHOOL" ? normalizePathway(area.pathway) : null,
+  };
 };
 
 const normalizeStrandInputs = (strands = []) => {
@@ -37,12 +55,36 @@ const strandCreateData = (strands) => strands.map((strand) => ({
     : {}),
 }));
 
-const findDuplicateArea = async (name, grade, excludeId = null) => {
+const findDuplicateArea = async (name, grade, pathway, excludeId = null) => {
   const areas = await prisma.learningArea.findMany({
-    where: { grade },
-    select: { id: true, name: true },
+    select: { id: true, name: true, grade: true, pathway: true },
   });
-  return areas.find((area) => area.id !== excludeId && sameName(area.name, name)) ?? null;
+  return (
+    areas.find(
+      (area) =>
+        area.id !== excludeId &&
+        (!normalizeGrade(area.grade) || normalizeGrade(area.grade) === grade) &&
+        (normalizePathway(area.pathway) ?? null) === (pathway ?? null) &&
+        sameName(area.name, name)
+    ) ?? null
+  );
+};
+
+const resolveLevelPathway = (grade, rawPathway) => {
+  const level = bandForGrade(grade)?.key ?? null;
+  const pathwayInput = normalizeText(rawPathway);
+  if (level !== "SENIOR_SCHOOL") {
+    if (pathwayInput) {
+      return { error: "Pathways are only available for Senior School (Grades 10–12)" };
+    }
+    return { level, pathway: null };
+  }
+  if (!pathwayInput) return { level, pathway: null };
+  const pathway = normalizePathway(pathwayInput);
+  if (!pathway) {
+    return { error: "Pathway must be STEM, Social Sciences or Arts & Sports Science" };
+  }
+  return { level, pathway };
 };
 
 // GET full curriculum tree: LearningArea → Strands → SubStrands
@@ -52,7 +94,23 @@ export const getLearningAreas = async (req, res) => {
       include: curriculumInclude,
       orderBy: { name: "asc" },
     });
-    return success(res, areas, "Learning areas fetched successfully");
+    return success(res, areas.map(enrichArea), "Learning areas fetched successfully");
+  } catch (err) {
+    return error(res, err.message);
+  }
+};
+
+export const syncCatalog = async (req, res) => {
+  try {
+    const summary = await syncCurriculumCatalog(prisma);
+    const parts = [];
+    if (summary.areasAdded) parts.push(`${summary.areasAdded} areas`);
+    if (summary.strandsAdded) parts.push(`${summary.strandsAdded} strands`);
+    if (summary.subStrandsAdded) parts.push(`${summary.subStrandsAdded} sub-strands`);
+    const message = parts.length
+      ? `CBC catalog synced: ${parts.join(", ")} added`
+      : "CBC catalog is already up to date";
+    return success(res, summary, message);
   } catch (err) {
     return error(res, err.message);
   }
@@ -64,9 +122,17 @@ export const createLearningArea = async (req, res) => {
     const grade = normalizeGrade(req.body.grade);
     if (!name || !grade) return error(res, "Learning area name and grade are required", 400);
 
-    const duplicate = await findDuplicateArea(name, grade);
+    const { level, pathway, error: pathwayError } = resolveLevelPathway(grade, req.body.pathway);
+    if (pathwayError) return error(res, pathwayError, 400);
+
+    const duplicate = await findDuplicateArea(name, grade, pathway);
     if (duplicate) {
-      return error(res, `Learning area "${name}" already exists for Grade ${grade}`, 409);
+      const scope = pathway ? ` (${pathway.replace(/_/g, " ")})` : "";
+      return error(
+        res,
+        `Learning area "${name}" already exists for ${formatGradeLabel(grade)}${scope}`,
+        409
+      );
     }
 
     const strands = normalizeStrandInputs(req.body.strands);
@@ -74,11 +140,13 @@ export const createLearningArea = async (req, res) => {
       data: {
         name,
         grade,
+        level,
+        pathway,
         ...(strands.length > 0 ? { strands: { create: strandCreateData(strands) } } : {}),
       },
       include: curriculumInclude,
     });
-    return success(res, area, "Learning area created successfully");
+    return success(res, enrichArea(area), "Learning area created successfully");
   } catch (err) {
     return error(res, err.message);
   }
@@ -91,20 +159,29 @@ export const updateLearningArea = async (req, res) => {
     if (!existing) return error(res, "Learning area not found", 404);
 
     const name = req.body.name !== undefined ? normalizeText(req.body.name) : existing.name;
-    const grade = req.body.grade !== undefined ? normalizeGrade(req.body.grade) : existing.grade;
+    const grade = req.body.grade !== undefined ? normalizeGrade(req.body.grade) : normalizeGrade(existing.grade);
     if (!name || !grade) return error(res, "Learning area name and grade are required", 400);
 
-    const duplicate = await findDuplicateArea(name, grade, id);
+    const rawPathway = req.body.pathway !== undefined ? req.body.pathway : existing.pathway;
+    const { level, pathway, error: pathwayError } = resolveLevelPathway(grade, rawPathway);
+    if (pathwayError) return error(res, pathwayError, 400);
+
+    const duplicate = await findDuplicateArea(name, grade, pathway, id);
     if (duplicate) {
-      return error(res, `Learning area "${name}" already exists for Grade ${grade}`, 409);
+      const scope = pathway ? ` (${pathway.replace(/_/g, " ")})` : "";
+      return error(
+        res,
+        `Learning area "${name}" already exists for ${formatGradeLabel(grade)}${scope}`,
+        409
+      );
     }
 
     const area = await prisma.learningArea.update({
       where: { id },
-      data: { name, grade },
+      data: { name, grade, level, pathway },
       include: curriculumInclude,
     });
-    return success(res, area, "Learning area updated successfully");
+    return success(res, enrichArea(area), "Learning area updated successfully");
   } catch (err) {
     if (err.code === "P2025") return error(res, "Learning area not found", 404);
     return error(res, err.message);

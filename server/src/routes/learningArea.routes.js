@@ -1,6 +1,7 @@
 import express from "express";
 import {
   getLearningAreas,
+  syncCatalog,
   createLearningArea,
   updateLearningArea,
   deleteLearningArea,
@@ -16,6 +17,7 @@ import { validate, validateParams, schemas } from "../middleware/validate.js";
 const router = express.Router();
 
 router.get("/", protect, getLearningAreas);
+router.post("/catalog/sync", protect, authorize("ADMIN"), syncCatalog);
 
 router.post("/", protect, authorize("ADMIN"), validate(schemas.createLearningArea), createLearningArea);
 router.put(

@@ -201,15 +201,17 @@ export const schemas = {
   // ── Classes ───────────────────────────────────────────────────────────────
 
   createClass: z.object({
-    name:   z.string().min(1, "Class name is required").trim(),
-    grade:  z.string().min(1, "Grade is required").trim(),
-    stream: z.string().trim().optional(),
+    name:    z.string().min(1, "Class name is required").trim(),
+    grade:   z.string().min(1, "Grade is required").trim(),
+    stream:  z.string().trim().optional(),
+    pathway: z.string().trim().max(50).optional().nullable(),
   }),
 
   updateClass: nonEmptyUpdate(z.object({
-    name:   z.string().min(1).trim().optional(),
-    grade:  z.string().min(1).trim().optional(),
-    stream: z.string().trim().optional(),
+    name:    z.string().min(1).trim().optional(),
+    grade:   z.string().min(1).trim().optional(),
+    stream:  z.string().trim().optional(),
+    pathway: z.string().trim().max(50).optional().nullable(),
   })),
 
   // ── Learning areas ────────────────────────────────────────────────────────
@@ -217,6 +219,7 @@ export const schemas = {
   createLearningArea: z.object({
     name:  z.string().trim().min(2, "Learning area name is required").max(191),
     grade: z.string().trim().min(1, "Grade is required").max(50),
+    pathway: z.string().trim().max(50).optional().nullable(),
     strands: z.array(z.object({
       name: z.string().trim().min(1, "Strand name is required").max(191),
       subStrands: z.array(z.string().trim().min(1, "Sub-strand name is required").max(191)).max(100).optional(),
@@ -226,6 +229,7 @@ export const schemas = {
   updateLearningArea: nonEmptyUpdate(z.object({
     name:  z.string().trim().min(2, "Learning area name is required").max(191).optional(),
     grade: z.string().trim().min(1, "Grade is required").max(50).optional(),
+    pathway: z.string().trim().max(50).optional().nullable(),
   })),
 
   createStrand: z.object({
