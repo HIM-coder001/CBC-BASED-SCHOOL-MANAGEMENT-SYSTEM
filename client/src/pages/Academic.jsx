@@ -10,7 +10,7 @@ import { useAuthStore } from '../store'
 import { formatDateOnly, todayLocalISO } from '../utils/dateOnly'
 import { notifySuccess } from '../utils/toast'
 import {
-  CalendarDays, Calendar, Clock, Lock, Plus, RefreshCw, BookOpen,
+  CalendarDays, Calendar, Clock, Lock, Plus, RefreshCw, BookOpen, Trash2,
 } from 'lucide-react'
 
 const PAGE_SIZE = 4
@@ -98,6 +98,8 @@ export default function Academic() {
 
   const [termToLock, setTermToLock] = useState(null)
   const [lockingId, setLockingId] = useState(null)
+  const [yearToDelete, setYearToDelete] = useState(null)
+  const [deletingYear, setDeletingYear] = useState(false)
 
   const load = useCallback(async ({ silent = false } = {}) => {
     if (silent) setRefreshing(true)
@@ -331,6 +333,23 @@ export default function Academic() {
     }
   }
 
+  const confirmDeleteYear = async () => {
+    if (!yearToDelete || deletingYear) return
+    setDeletingYear(true)
+    setPageError('')
+    try {
+      await academicAPI.deleteYear(yearToDelete.id)
+      notifySuccess(`Academic year ${yearToDelete.year} deleted.`)
+      setYearToDelete(null)
+      await load({ silent: true })
+    } catch (err) {
+      setYearToDelete(null)
+      setPageError(apiErrorMessage(err, 'Failed to delete academic year.'))
+    } finally {
+      setDeletingYear(false)
+    }
+  }
+
   return (
     <Layout>
       <div className="space-y-6">
@@ -554,15 +573,26 @@ export default function Academic() {
                               </div>
                             </div>
                             {isAdmin && (
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                className="inline-flex items-center gap-1.5 self-start sm:self-auto"
-                                onClick={() => openTermModal(year.id)}
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                                Add term
-                              </Button>
+                              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  className="inline-flex items-center gap-1.5"
+                                  onClick={() => openTermModal(year.id)}
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                  Add term
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="inline-flex items-center gap-1.5 text-red-600 hover:bg-red-50"
+                                  onClick={() => setYearToDelete(year)}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  Delete year
+                                </Button>
+                              </div>
                             )}
                           </div>
 
@@ -788,6 +818,20 @@ export default function Academic() {
             </p>
           </form>
         </Modal>
+
+        <ConfirmModal
+          isOpen={!!yearToDelete}
+          onClose={() => {
+            if (deletingYear) return
+            setYearToDelete(null)
+          }}
+          onConfirm={confirmDeleteYear}
+          loading={deletingYear}
+          loadingLabel="Deleting…"
+          title="Delete academic year"
+          confirmLabel={`Delete ${yearToDelete?.year ?? 'year'}`}
+          message={`Delete academic year ${yearToDelete?.year ?? ''}${yearToDelete?.terms?.length ? ` and its ${yearToDelete.terms.length} term${yearToDelete.terms.length === 1 ? '' : 's'}` : ''}? Student and financial records are not affected. Years linked to timetable or billing records cannot be deleted.`}
+        />
 
         <ConfirmModal
           isOpen={!!termToLock}

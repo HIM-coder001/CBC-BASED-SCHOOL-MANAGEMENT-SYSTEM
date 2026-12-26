@@ -382,6 +382,7 @@ export const analyticsAPI = {
 export const academicAPI = {
   getYears: () => api.get('/academic/years'),
   createYear: (data) => api.post('/academic/years', data),
+  deleteYear: (id) => api.delete(`/academic/years/${id}`),
   createTerm: (data) => api.post('/academic/terms', data),
   lockTerm: (id) => api.put(`/academic/terms/${id}/lock`),
 }

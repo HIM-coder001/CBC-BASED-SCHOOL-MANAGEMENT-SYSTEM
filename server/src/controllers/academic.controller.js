@@ -31,6 +31,52 @@ export const createAcademicYear = async (req, res) => {
   }
 };
 
+export const deleteAcademicYear = async (req, res) => {
+  try {
+    const yearId = Number(req.params.id);
+    const academicYear = await prisma.academicYear.findUnique({
+      where: { id: yearId },
+      include: { terms: { select: { id: true } } },
+    });
+    if (!academicYear || academicYear.schoolId !== req.user.schoolId) {
+      return error(res, "Academic year not found", 404);
+    }
+
+    const termIds = academicYear.terms.map((term) => term.id);
+    if (termIds.length > 0) {
+      const [timetableCount, paymentCount] = await Promise.all([
+        prisma.timetableSettings.count({ where: { termId: { in: termIds } } }),
+        prisma.subscriptionPayment.count({ where: { termId: { in: termIds } } }),
+      ]);
+      if (timetableCount > 0 || paymentCount > 0) {
+        return error(
+          res,
+          "This academic year is linked to timetable or billing records and cannot be deleted.",
+          409
+        );
+      }
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (termIds.length > 0) {
+        await tx.term.deleteMany({ where: { id: { in: termIds } } });
+      }
+      await tx.academicYear.delete({ where: { id: yearId } });
+    });
+
+    return success(
+      res,
+      null,
+      termIds.length > 0
+        ? `Academic year ${academicYear.year} and its terms were deleted`
+        : `Academic year ${academicYear.year} was deleted`
+    );
+  } catch (err) {
+    if (err.code === "P2025") return error(res, "Academic year not found", 404);
+    return error(res, err.message);
+  }
+};
+
 export const createTerm = async (req, res) => {
   try {
     const { name, startDate, endDate, academicYearId, isLocked } = req.body;

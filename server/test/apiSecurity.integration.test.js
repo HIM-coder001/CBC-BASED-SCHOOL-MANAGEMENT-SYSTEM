@@ -25,7 +25,9 @@ const defaultResult = (method) => {
 const prismaMock = new Proxy({}, {
   get: (_target, model) => {
     if (typeof model !== "string") return undefined;
-    if (model === "$transaction") return async (operations) => Promise.all(operations);
+    if (model === "$transaction") {
+      return async (arg) => (typeof arg === "function" ? arg(prismaMock) : Promise.all(arg));
+    }
     return new Proxy({}, {
       get: (_t, method) => {
         if (typeof method !== "string") return undefined;
@@ -958,6 +960,54 @@ test("missing session cookies return clean 401s for /me and /refresh", async () 
   assert.equal(me.status, 401);
   const refresh = await api("/api/v1/auth/refresh", { method: "POST" });
   assert.equal(refresh.status, 401);
+});
+
+test("admins can delete an unused academic year with its terms", async () => {
+  handlers.set("academicYear.findUnique", () => ({
+    id: 3,
+    schoolId: 1,
+    year: 2025,
+    terms: [{ id: 8 }, { id: 9 }],
+  }));
+  handlers.set("timetableSettings.count", () => 0);
+  handlers.set("subscriptionPayment.count", () => 0);
+
+  const res = await api("/api/v1/academic/years/3", { user: admin, method: "DELETE" });
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(callsFor("term", "deleteMany")[0].args.where, { id: { in: [8, 9] } });
+  assert.deepEqual(callsFor("academicYear", "delete")[0].args.where, { id: 3 });
+});
+
+test("academic year deletion is blocked when terms are linked to timetables or billing", async () => {
+  handlers.set("academicYear.findUnique", () => ({
+    id: 3,
+    schoolId: 1,
+    year: 2025,
+    terms: [{ id: 8 }],
+  }));
+  handlers.set("timetableSettings.count", () => 1);
+  handlers.set("subscriptionPayment.count", () => 0);
+
+  const res = await api("/api/v1/academic/years/3", { user: admin, method: "DELETE" });
+
+  assert.equal(res.status, 409);
+  assert.equal(callsFor("academicYear", "delete").length, 0);
+  assert.equal(callsFor("term", "deleteMany").length, 0);
+});
+
+test("academic year deletion cannot target another school", async () => {
+  handlers.set("academicYear.findUnique", () => ({
+    id: 3,
+    schoolId: 2,
+    year: 2025,
+    terms: [],
+  }));
+
+  const res = await api("/api/v1/academic/years/3", { user: admin, method: "DELETE" });
+
+  assert.equal(res.status, 404);
+  assert.equal(callsFor("academicYear", "delete").length, 0);
 });
 
 test("locked subscriptions block operational APIs but allow billing access", async () => {
