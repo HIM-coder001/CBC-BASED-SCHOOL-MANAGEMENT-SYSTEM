@@ -42,13 +42,32 @@ const serializeCookie = (name, value, options = {}) => {
   return parts.join("; ");
 };
 
-const baseCookieOptions = () => ({
-  httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
+const isSecureDeployment = () =>
+  process.env.NODE_ENV === "production"
+  || process.env.RENDER === "true"
+  || Boolean(process.env.RENDER_SERVICE_ID)
+  || process.env.VERCEL === "1"
+  || process.env.COOKIE_SECURE === "true";
+
+const normalizeSameSite = (value) => {
+  const normalized = String(value || "").trim().toLowerCase();
+  if (normalized === "none") return "None";
+  if (normalized === "strict") return "Strict";
+  if (normalized === "lax") return "Lax";
+  return "";
+};
+
+const baseCookieOptions = () => {
+  const secure = isSecureDeployment();
   // Cross-site SPA/API deployments (e.g. Vercel + Render) require SameSite=None.
-  sameSite: process.env.COOKIE_SAME_SITE || (process.env.NODE_ENV === "production" ? "None" : "Lax"),
-  path: "/",
-});
+  const sameSite = normalizeSameSite(process.env.COOKIE_SAME_SITE) || (secure ? "None" : "Lax");
+  return {
+    httpOnly: true,
+    secure,
+    sameSite,
+    path: "/",
+  };
+};
 
 export const appendCookie = (res, name, value, extra = {}) => {
   const serialized = serializeCookie(name, value, { ...baseCookieOptions(), ...extra });

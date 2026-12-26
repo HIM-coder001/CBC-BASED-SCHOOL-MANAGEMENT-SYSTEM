@@ -42,7 +42,7 @@ const prismaMock = new Proxy({}, {
 mock.module("../prisma/client.js", { defaultExport: prismaMock });
 
 const { default: app } = await import("../src/app.js");
-const { rotateRefreshToken } = await import("../src/utils/session.js");
+const { rotateRefreshToken, appendCookie } = await import("../src/utils/session.js");
 
 let server;
 let baseUrl;
@@ -906,6 +906,58 @@ test("a live refresh token rotates atomically and issues a new pair", async () =
   assert.ok(consumed.args.where.expiresAt.gt instanceof Date);
   assert.equal(callsFor("refreshToken", "create").length, 1);
   assert.ok(res.headers["Set-Cookie"]);
+});
+
+test("production auth cookies are cross-site safe on HTTPS", () => {
+  const previous = {
+    NODE_ENV: process.env.NODE_ENV,
+    RENDER: process.env.RENDER,
+    RENDER_SERVICE_ID: process.env.RENDER_SERVICE_ID,
+    VERCEL: process.env.VERCEL,
+    COOKIE_SAME_SITE: process.env.COOKIE_SAME_SITE,
+    COOKIE_SECURE: process.env.COOKIE_SECURE,
+  };
+  process.env.NODE_ENV = "production";
+  delete process.env.RENDER;
+  delete process.env.RENDER_SERVICE_ID;
+  delete process.env.VERCEL;
+  delete process.env.COOKIE_SAME_SITE;
+  delete process.env.COOKIE_SECURE;
+  try {
+    const res = stubRes();
+    appendCookie(res, "refresh_token", "sample", { maxAge: 60000 });
+    const cookie = res.headers["Set-Cookie"];
+    assert.match(cookie, /HttpOnly/);
+    assert.match(cookie, /Secure/);
+    assert.match(cookie, /SameSite=None/);
+    assert.match(cookie, /Path=\//);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("CORS preflight allows the Vercel frontend with credentials", async () => {
+  const res = await fetch(`${baseUrl}/api/v1/auth/login`, {
+    method: "OPTIONS",
+    headers: {
+      Origin: "https://edulink-tan.vercel.app",
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "content-type,authorization",
+    },
+  });
+  assert.equal(res.status, 204);
+  assert.equal(res.headers.get("access-control-allow-origin"), "https://edulink-tan.vercel.app");
+  assert.equal(res.headers.get("access-control-allow-credentials"), "true");
+});
+
+test("missing session cookies return clean 401s for /me and /refresh", async () => {
+  const me = await api("/api/v1/auth/me");
+  assert.equal(me.status, 401);
+  const refresh = await api("/api/v1/auth/refresh", { method: "POST" });
+  assert.equal(refresh.status, 401);
 });
 
 test("locked subscriptions block operational APIs but allow billing access", async () => {

@@ -40,26 +40,43 @@ import notFoundHandler      from "./middleware/notFound.middleware.js";
 
 const app = express();
 
-if (process.env.TRUST_PROXY === "1" || process.env.NODE_ENV === "production") {
+const isProduction = process.env.NODE_ENV === "production" || process.env.RENDER === "true";
+
+if (process.env.TRUST_PROXY === "1" || isProduction) {
   app.set("trust proxy", 1);
 }
 
 app.use(helmet({
   crossOriginResourcePolicy: { policy: "cross-origin" },
-  contentSecurityPolicy: process.env.NODE_ENV === "production" ? undefined : false,
+  contentSecurityPolicy: isProduction ? undefined : false,
 }));
 
 // CORS — restrict to allowed origins
-const allowedOrigins = process.env.ALLOWED_ORIGINS
-  ? process.env.ALLOWED_ORIGINS.split(",").map(o => o.trim())
-  : ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:5173", "http://127.0.0.1:5173"];
+const parseOrigins = (...values) =>
+  values
+    .flatMap((value) => String(value || "").split(","))
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
+const allowedOrigins = new Set([
+  ...parseOrigins(process.env.ALLOWED_ORIGINS, process.env.CLIENT_URL),
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "https://edulink-tan.vercel.app",
+]);
 
 app.use(cors({
   origin: (origin, cb) => {
-    if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
+    const normalized = origin?.trim().replace(/\/+$/, "");
+    if (!normalized || allowedOrigins.has(normalized)) return cb(null, true);
     cb(new Error(`CORS: origin ${origin} not allowed`));
   },
   credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+  optionsSuccessStatus: 204,
 }));
 
 // Body parsing
