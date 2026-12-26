@@ -18,6 +18,7 @@ import {
 } from '../components/directory'
 import { studentAPI, classAPI, fetchAllParents, apiErrorMessage } from '../api'
 import { notifySuccess } from '../utils/toast'
+import { gradeRank } from '../utils/cbc'
 import { Plus, Edit2, Trash2, Users, Upload, Eye, Loader2 } from 'lucide-react'
 
 const EMPTY_FORM = { admissionNo: '', fullName: '', gender: '', dob: '', classId: '', parentId: '' }
@@ -134,13 +135,14 @@ export default function Students() {
       if (!byKey.has(key)) byKey.set(key, raw)
     }
     return [...byKey.entries()]
-      .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+      .sort(([a], [b]) => gradeRank(a) - gradeRank(b) || a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
       .map(([, raw]) => ({ value: raw, label: formatGrade(raw) }))
   }, [classes])
 
   const sortedClasses = useMemo(
     () => [...classes].sort((a, b) => {
-      const gradeCompare = gradeKey(a.grade).localeCompare(gradeKey(b.grade), undefined, { numeric: true, sensitivity: 'base' })
+      const gradeCompare = gradeRank(a.grade) - gradeRank(b.grade)
+        || gradeKey(a.grade).localeCompare(gradeKey(b.grade), undefined, { numeric: true, sensitivity: 'base' })
       return gradeCompare || String(a.name ?? '').localeCompare(String(b.name ?? ''))
     }),
     [classes]

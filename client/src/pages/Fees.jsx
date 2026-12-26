@@ -5,6 +5,7 @@ import { Card, Button, Input, Select, Modal, Alert, EmptyState, SkeletonTable, P
 import { feeAPI, academicAPI, analyticsAPI, fetchAllStudents, apiErrorMessage } from '../api'
 import { notifyError, notifySuccess } from '../utils/toast'
 import { resolveActiveFeePeriod } from '../utils/feePeriod'
+import { CBC_FORM_GRADES, formatGrade as formatCbcGrade, gradeRank } from '../utils/cbc'
 
 import { DollarSign, Plus, Trash2, Pencil, CreditCard, Users, TrendingUp, AlertCircle, RefreshCw, Settings, CheckCircle2, Search, X } from 'lucide-react'
 
@@ -13,7 +14,7 @@ const CURRENT_YEAR = NOW.getFullYear()
 const CURRENT_MONTH = NOW.getMonth() + 1
 const CURRENT_TERM = String(CURRENT_MONTH <= 4 ? 1 : CURRENT_MONTH <= 8 ? 2 : 3)
 const DEFAULT_YEARS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1]
-const DEFAULT_GRADES = Array.from({ length: 9 }, (_, i) => `Grade ${i + 1}`)
+const DEFAULT_GRADES = CBC_FORM_GRADES
 
 const TERMS   = [{value:'1',label:'Term 1'},{value:'2',label:'Term 2'},{value:'3',label:'Term 3'}]
 const METHODS = [{value:'CASH',label:'Cash'},{value:'MPESA',label:'M-Pesa'},{value:'BANK',label:'Bank Transfer'}]
@@ -21,11 +22,7 @@ const METHODS = [{value:'CASH',label:'Cash'},{value:'MPESA',label:'M-Pesa'},{val
 const STATUS_BADGE = { PAID: 'success', PARTIAL: 'warning', UNPAID: 'danger' }
 
 const fmt = (val) => `KES ${Number(val || 0).toLocaleString()}`
-const formatGrade = (grade) => {
-  if (!grade) return '—'
-  const text = String(grade)
-  return /^grade\b/i.test(text) ? text : `Grade ${text}`
-}
+const formatGrade = (grade) => (grade ? formatCbcGrade(grade) : '—')
 const termLabel = (term) => TERMS.find(t => t.value === String(term))?.label ?? `Term ${term}`
 const inlineErrorClass = 'bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-3'
 
@@ -165,7 +162,7 @@ export default function Fees() {
     })
 
     const rows = [...gradeSet]
-      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      .sort((a, b) => gradeRank(a) - gradeRank(b) || String(a).localeCompare(String(b)))
       .map((grade) => {
         const existing = exact.get(grade) ?? null
         const source = existing ?? latestPriorByGrade.get(grade) ?? null
@@ -199,7 +196,7 @@ export default function Fees() {
     structures.forEach(s => { if (s.grade) grades.add(String(s.grade)) })
     students.forEach(s => { if (s.class?.grade) grades.add(String(s.class.grade)) })
     return [...grades]
-      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      .sort((a, b) => gradeRank(a) - gradeRank(b) || String(a).localeCompare(String(b)))
       .map(grade => ({ value: grade, label: formatGrade(grade) }))
   }, [structures, students])
 

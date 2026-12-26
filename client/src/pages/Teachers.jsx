@@ -16,6 +16,7 @@ import {
 } from '../components/directory'
 import { teacherAPI, userAPI, classAPI, apiErrorMessage } from '../api'
 import { notifySuccess } from '../utils/toast'
+import { gradeRank } from '../utils/cbc'
 import { Plus, Edit2, Trash2, GraduationCap, Upload, Eye, EyeOff, Loader2 } from 'lucide-react'
 
 const EMPTY_FORM = { tscNo: '', fullName: '', email: '', phone: '', subject: '', classId: '', password: '' }
@@ -102,7 +103,8 @@ export default function Teachers() {
 
   const sortedClasses = useMemo(
     () => [...classes].sort((a, b) => {
-      const gradeCompare = gradeKey(a.grade).localeCompare(gradeKey(b.grade), undefined, { numeric: true, sensitivity: 'base' })
+      const gradeCompare = gradeRank(a.grade) - gradeRank(b.grade)
+        || gradeKey(a.grade).localeCompare(gradeKey(b.grade), undefined, { numeric: true, sensitivity: 'base' })
       return gradeCompare || String(a.name ?? '').localeCompare(String(b.name ?? ''))
     }),
     [classes]

@@ -5,6 +5,7 @@ import Layout from '../components/Layout'
 import { Card, Button, Input, Select, PageHeader, Alert } from '../components/ui'
 import { academicAPI, timetableAPI, classAPI, fetchAllTeachers } from '../api'
 import { useAuthStore } from '../store'
+import { formatGrade, pathwayLabel } from '../utils/cbc'
 
 const DAYS = [
   { value: 1, label: 'Monday' },
@@ -1039,7 +1040,10 @@ export default function Timetable() {
         <div className="grid md:grid-cols-3 gap-3">
           <Select label="Class" value={requirementForm.classId}
             onChange={(event) => setRequirementForm({ ...requirementForm, classId: event.target.value })}
-            options={classes.map((item) => ({ value: item.id, label: `${item.name} - Grade ${item.grade}` }))} />
+            options={classes.map((item) => ({
+              value: item.id,
+              label: `${item.name} · ${formatGrade(item.grade)}${item.pathway ? ` · ${pathwayLabel(item.pathway)}` : ''}`,
+            }))} />
           <Select label="Subject" value={requirementForm.subjectId}
             onChange={(event) => setRequirementForm({ ...requirementForm, subjectId: event.target.value })}
             options={subjects.map((subject) => ({ value: subject.id, label: subject.name }))} />
