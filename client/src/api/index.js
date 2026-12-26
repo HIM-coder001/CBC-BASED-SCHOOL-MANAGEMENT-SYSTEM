@@ -23,8 +23,35 @@ const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
+const NO_REFRESH_PATHS = [
+  '/auth/login',
+  '/auth/register-school',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/auth/refresh',
+  '/auth/logout',
+]
+
+const shouldSkipRefresh = (url = '') => NO_REFRESH_PATHS.some((path) => url.includes(path))
+
+const setAuthHeader = (config, token) => {
+  if (!token) return config
+  if (config.headers && typeof config.headers.set === 'function') {
+    config.headers.set('Authorization', `Bearer ${token}`)
+  } else {
+    config.headers = { ...(config.headers || {}), Authorization: `Bearer ${token}` }
+  }
+  return config
+}
+
+api.interceptors.request.use((config) => {
+  if (config.skipAuthRefresh) return config
+  const token = useAuthStore.getState().accessToken
+  config._authToken = token || null
+  return token ? setAuthHeader(config, token) : config
+})
+
 let refreshPromise = null
-const PUBLIC_AUTH_PATHS = ['/login', '/register', '/reset-password', '/forgot-password', '/landing']
 
 api.interceptors.response.use(
   (response) => response,
@@ -32,26 +59,55 @@ api.interceptors.response.use(
     const original = error.config
     const status = error.response?.status
     const url = original?.url ?? ''
-    const skipRefresh = url.includes('/auth/login') || url.includes('/auth/refresh') || url.includes('/auth/logout') || url.includes('/auth/register-school')
 
-    if (status === 401 && original && !original._retry && !skipRefresh) {
-      original._retry = true
-      try {
-        if (!refreshPromise) {
-          refreshPromise = api.post('/auth/refresh').finally(() => {
+    if (status === 401 && original?._retry) {
+      useAuthStore.getState().logout()
+      return Promise.reject(error)
+    }
+
+    if (
+      !original ||
+      status !== 401 ||
+      original._retry ||
+      original.skipAuthRefresh ||
+      shouldSkipRefresh(url)
+    ) {
+      return Promise.reject(error)
+    }
+
+    original._retry = true
+    const tokenBefore = original._authToken ?? null
+    const currentToken = useAuthStore.getState().accessToken
+    if (currentToken && currentToken !== tokenBefore) {
+      setAuthHeader(original, currentToken)
+      return api(original)
+    }
+    try {
+      if (!refreshPromise) {
+        refreshPromise = api
+          .post('/auth/refresh', null, { skipAuthRefresh: true })
+          .then(({ data }) => {
+            const payload = data?.data
+            const token = payload?.token
+            if (!token) throw new Error('Refresh response missing access token')
+            const store = useAuthStore.getState()
+            store.setAccessToken(token)
+            if (payload.user) store.login(payload.user, token)
+            return token
+          })
+          .finally(() => {
             refreshPromise = null
           })
-        }
-        await refreshPromise
-        return api(original)
-      } catch {
-        useAuthStore.getState().logout()
-        if (!PUBLIC_AUTH_PATHS.includes(window.location.pathname)) {
-          window.location.href = '/login'
-        }
       }
+      const token = await refreshPromise
+      setAuthHeader(original, token)
+      return api(original)
+    } catch {
+      if (useAuthStore.getState().accessToken === tokenBefore) {
+        useAuthStore.getState().logout()
+      }
+      return Promise.reject(error)
     }
-    return Promise.reject(error)
   }
 )
 

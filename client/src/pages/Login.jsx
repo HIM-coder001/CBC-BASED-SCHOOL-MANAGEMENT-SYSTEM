@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useNavigate, Link, Navigate } from 'react-router-dom'
 import { useAuthStore } from '../store'
 import { authAPI } from '../api'
 import { EduLinkLogoWhite } from '../components/EduLinkLogo'
@@ -12,7 +12,7 @@ export default function Login() {
   const [showPw, setShowPw] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const { login } = useAuthStore()
+  const { login, isAuthenticated, checkingAuth } = useAuthStore()
   const navigate = useNavigate()
 
   const handleSubmit = async (e) => {
@@ -21,7 +21,7 @@ export default function Login() {
     setLoading(true)
     try {
       const { data } = await authAPI.login(email, password)
-      login(data.data.user)
+      login(data.data.user, data.data.token)
       navigate('/')
     } catch (err) {
       setError(err.response?.data?.message || 'Invalid email or password.')
@@ -29,6 +29,8 @@ export default function Login() {
       setLoading(false)
     }
   }
+
+  if (!checkingAuth && isAuthenticated) return <Navigate to="/" replace />
 
   return (
     <div className="min-h-screen flex">

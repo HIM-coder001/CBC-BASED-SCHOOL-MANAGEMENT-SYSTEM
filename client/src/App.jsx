@@ -42,23 +42,23 @@ const Landing = lazy(() => import('./pages/Landing'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 
 function App() {
-  const { login, logout, setInitialized } = useAuthStore()
+  const { login, logout, setInitialized, setCheckingAuth } = useAuthStore()
   useEffect(() => {
     let cancelled = false
+    setCheckingAuth()
     ;(async () => {
       try {
         const { authAPI } = await import('./api')
         const { data } = await authAPI.me()
         if (!cancelled) login(data.data)
       } catch {
-        if (!cancelled) {
-          logout()
-          setInitialized()
-        }
+        if (!cancelled) logout()
+      } finally {
+        if (!cancelled) setInitialized()
       }
     })()
     return () => { cancelled = true }
-  }, [login, logout, setInitialized])
+  }, [login, logout, setInitialized, setCheckingAuth])
 
   const P = ({ children }) => <ProtectedRoute>{children}</ProtectedRoute>
   const R = ({ roles, children }) => <RoleRoute roles={roles}>{children}</RoleRoute>

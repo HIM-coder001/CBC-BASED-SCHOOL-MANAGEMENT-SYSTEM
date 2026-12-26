@@ -71,7 +71,7 @@ export default function Register() {
         email: form.email,
         password: form.password,
       })
-      login(data.data.user)
+      login(data.data.user, data.data.token)
       navigate('/billing')
     } catch (err) {
       setError(err.response?.data?.message || 'Could not create your school account.')
