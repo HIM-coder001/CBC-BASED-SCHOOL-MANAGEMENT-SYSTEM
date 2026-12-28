@@ -441,6 +441,12 @@ export default function Fees() {
     setPaymentForm((prev) => ({ ...prev, amount: balance > 0 ? String(balance) : '' }))
   }
 
+  const handleClearPaymentStudent = () => {
+    setSelectedStudentId('')
+    setStudentSearch('')
+    setPaymentForm((prev) => ({ ...prev, amount: '' }))
+  }
+
   const handleRecordPayment = async (e) => {
     e.preventDefault()
     setModalError('')
@@ -981,36 +987,38 @@ export default function Fees() {
             <p className="text-sm text-slate-400 text-center py-4">No students found. Add students first.</p>
           ) : (
             <>
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <label htmlFor="payment-student-search" className="text-sm font-medium text-slate-700">Learner</label>
-                  <span className="text-xs text-slate-400">
-                    {paymentStudentMatches.length} of {students.length}
-                  </span>
+              {!selectedPaymentStudent && (
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label htmlFor="payment-student-search" className="text-sm font-medium text-slate-700">Learner</label>
+                    <span className="text-xs text-slate-400">
+                      {paymentStudentMatches.length} of {students.length}
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="payment-student-search"
+                      type="text"
+                      value={studentSearch}
+                      onChange={(e) => setStudentSearch(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }}
+                      placeholder="Search by name, admission no or class…"
+                      className="w-full rounded-xl border border-surface-200 bg-white pl-9 pr-9 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-400"
+                    />
+                    {studentSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setStudentSearch('')}
+                        aria-label="Clear learner search"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    id="payment-student-search"
-                    type="text"
-                    value={studentSearch}
-                    onChange={(e) => setStudentSearch(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }}
-                    placeholder="Search by name, admission no or class…"
-                    className="w-full rounded-xl border border-surface-200 bg-white pl-9 pr-9 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-400"
-                  />
-                  {studentSearch && (
-                    <button
-                      type="button"
-                      onClick={() => setStudentSearch('')}
-                      aria-label="Clear learner search"
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
+              )}
 
               {selectedPaymentStudent && (
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2.5">
@@ -1027,40 +1035,48 @@ export default function Fees() {
                       </p>
                     )}
                   </div>
-                  <Badge variant="brand">Selected</Badge>
+                  <button
+                    type="button"
+                    onClick={handleClearPaymentStudent}
+                    className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 transition-colors hover:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  >
+                    Change
+                  </button>
                 </div>
               )}
 
-              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                {paymentStudentMatches.length === 0 ? (
-                  <p className="text-sm text-slate-400 text-center py-4">
-                    No learner matches “{studentSearch.trim()}”.
-                  </p>
-                ) : paymentStudentMatches.map(s => {
-                  const checked = String(selectedStudentId) === String(s.id)
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => handleSelectPaymentStudent(s.id)}
-                      className={`w-full flex items-center gap-3 p-2.5 rounded-xl border text-left transition-all
-                        ${checked ? 'bg-brand-50 border-brand-300' : 'bg-white border-surface-200 hover:border-brand-200'}`}
-                    >
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${checked ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
-                        {checked
-                          ? <CheckCircle2 className="w-4 h-4" />
-                          : <span className="text-xs font-semibold">{(s.fullName ?? '?')[0]}</span>}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-800 truncate">{s.fullName}</p>
-                        <p className="text-xs text-slate-400 truncate">
-                          {s.admissionNo} · {s.class?.name ?? 'No class'}
-                        </p>
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
+              {!selectedPaymentStudent && (
+                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                  {paymentStudentMatches.length === 0 ? (
+                    <p className="text-sm text-slate-400 text-center py-4">
+                      No learner matches “{studentSearch.trim()}”.
+                    </p>
+                  ) : paymentStudentMatches.map(s => {
+                    const checked = String(selectedStudentId) === String(s.id)
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => handleSelectPaymentStudent(s.id)}
+                        className={`w-full flex items-center gap-3 p-2.5 rounded-xl border text-left transition-all
+                          ${checked ? 'bg-brand-50 border-brand-300' : 'bg-white border-surface-200 hover:border-brand-200'}`}
+                      >
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${checked ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                          {checked
+                            ? <CheckCircle2 className="w-4 h-4" />
+                            : <span className="text-xs font-semibold">{(s.fullName ?? '?')[0]}</span>}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium text-slate-800 truncate">{s.fullName}</p>
+                          <p className="text-xs text-slate-400 truncate">
+                            {s.admissionNo} · {s.class?.name ?? 'No class'}
+                          </p>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
             </>
           )}
           <div className="grid grid-cols-2 gap-4">
